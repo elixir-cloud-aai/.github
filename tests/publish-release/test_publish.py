@@ -565,7 +565,7 @@ class TestUnwrap(unittest.TestCase):
                 '[r]: https://x\n  "t"\npara\n\na\nb\n',
                 '[r]: https://x\n  "t"\npara\n\na b\n',
             ),
-            "tab is no hard break": ("a\t\nb\n", "a b\n"),
+            "tab is no hard break": ("a\t\nb\n", "a\t b\n"),
             # Found in the second review round
             "alert": (
                 "> [!NOTE]\n> Useful text\n> wrapped\n",
@@ -582,6 +582,12 @@ class TestUnwrap(unittest.TestCase):
             "leading zeros": ("foo\n01. bar\n",) * 2,
             "empty item after an item": ("- a\n*\n",) * 2,
             "indented fence in code": ("```\na\n    ```\nb\nc\n```\n",) * 2,
+            # Found in the automated review
+            "caption block": ("p\nq\n<caption>\nx\n", "p q\n<caption>\nx\n"),
+            "tab-indented fence in code": ("```\na\n\t```\nb\nc\n```\n", "```\na\n\t```\nb\nc\n```\n"),
+            "paragraph after a table and a heading": ("| a |\n|---|\n| 1 |\n## H\np\nq\n", "| a |\n|---|\n| 1 |\n## H\np q\n"),
+            "fence-like line in indented code": ("p\n\n    ```\n    x\n\nq\nr\n", "p\n\n    ```\n    x\n\nq r\n"),
+            "trailing space in a code span": ("`a \nb`\n", "`a  b`\n"),
         }
         for name, (markdown, expected) in cases.items():
             with self.subTest(name):

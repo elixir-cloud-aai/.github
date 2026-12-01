@@ -127,10 +127,12 @@ _TABLE_DELIMITER = re.compile(
 )
 # HTML blocks that can interrupt a paragraph (CommonMark types 1, 2 and 6)
 _BLOCK_HTML = re.compile(
-    r" {0,3}<(?:!--|/?(?:address|article|aside|blockquote|body|center|details"
-    r"|dialog|dd|div|dl|dt|figcaption|figure|footer|form|h[1-6]|head|header|hr"
-    r"|html|li|main|nav|ol|p|pre|script|section|style|summary|table|tbody|td"
-    r"|tfoot|th|thead|tr|ul|textarea)(?:[ \t>]|/>|$))",
+    r" {0,3}<(?:!--|(?:pre|script|style|textarea)(?:[ \t>]|$)|/?(?:address"
+    r"|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup"
+    r"|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form"
+    r"|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main"
+    r"|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section"
+    r"|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?:[ \t>]|/>|$))",
     re.IGNORECASE,
 )
 # HTML blocks that end with their closing tag (CommonMark type 1)
@@ -492,6 +494,20 @@ def _interrupts(line: str, in_list: bool) -> bool:
     )
 
 
+def _indent(line: str) -> int:
+    """Return the indentation of a line in columns (tabs stop at 4).
+
+    Args:
+        line: A line of Markdown.
+
+    Returns:
+        The number of columns before its first character that isn't a space
+        or a tab.
+    """
+    prefix = line[: len(line) - len(line.lstrip(" \t"))]
+    return len(prefix.expandtabs(4))
+
+
 def _closes(line: str, fence: tuple[str, int, int]) -> bool:
     """Return whether a line closes a fenced code block.
 
@@ -509,7 +525,7 @@ def _closes(line: str, fence: tuple[str, int, int]) -> bool:
         match
         and match.group("marker")[0] == fence[0]
         and len(match.group("marker")) >= fence[1]
-        and len(line) - len(line.lstrip(" \t")) < fence[2] + 4
+        and _indent(line) < fence[2] + 4
         and not match.group("rest").strip()
     )
 
@@ -590,17 +606,19 @@ def unwrap(markdown: str) -> str:
             out.append(line)
             open_ = quote = table = frozen = False
             continue
-        if table:
+        if table and not _interrupts(line, False):
             out.append(line)
             continue
+        table = False
         fenced = FENCE.match(line)
         # A backtick in the info string makes it inline code, not a fence
-        if fenced and not (
-            fenced.group("marker")[0] == "`" and "`" in fenced.group("rest")
+        if (
+            fenced
+            and not (fenced.group("marker")[0] == "`" and "`" in fenced.group("rest"))
+            and (open_ or _indent(line) < 4)
         ):
             marker = fenced.group("marker")
-            indent = len(line) - len(line.lstrip(" \t"))
-            fence = (marker[0], len(marker), indent)
+            fence = (marker[0], len(marker), _indent(line))
             out.append(line)
             open_ = quote = False
             continue
@@ -626,7 +644,7 @@ def unwrap(markdown: str) -> str:
                 and not inner.startswith(("    ", "\t"))
             )
             if quote and plain and not _hard_break(out[-1]):
-                out[-1] = out[-1].rstrip() + " " + inner.lstrip(" \t")
+                out[-1] = out[-1] + " " + inner.lstrip(" \t")
             else:
                 out.append(line)
             quote, open_ = plain, False
@@ -636,7 +654,9 @@ def unwrap(markdown: str) -> str:
             if _hard_break(out[-1]):
                 out.append(line)
             else:
-                out[-1] = out[-1].rstrip() + " " + line.lstrip(" \t")
+                # A single trailing space stays: within a code span, the
+                # line break and spaces around it all count
+                out[-1] = out[-1] + " " + line.lstrip(" \t")
             continue
         heading = _BLOCK_HEADING.match(line)
         # Before list items, which `* * *` and `-` also look like
