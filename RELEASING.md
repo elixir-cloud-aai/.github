@@ -126,7 +126,10 @@ The curated notes `docs/releases/vX.Y.Z.md` start with the title
    and all other types into `## Maintenance`, where Dependabot's updates
    (`build(deps)`) share one bullet.
 
-No other headings and no `TODO`. The workflow appends:
+No other headings and no `TODO`. Wrap the notes like other Markdown files:
+GitHub shows every line break of a release body, so the release joins the
+lines of each paragraph and list item (code blocks, tables and hard line
+breaks stay as they are). The workflow appends:
 
 1. `## Commits`: GitHub's generated notes, without their `## What's Changed`
    header.

@@ -14,11 +14,17 @@ README):
 4. Last, GitHub's generated `**Full Changelog**: ...` line.
 
 The curated notes (a file in the calling repository) hold parts 1 and 2;
-`publish` adds parts 3 and 4 from GitHub's `generate-notes` API.
+`publish` adds parts 3 and 4 from GitHub's `generate-notes` API. GitHub
+shows every line break of a release body, so the curated notes may be
+wrapped like other Markdown files: `publish` joins the lines of each
+paragraph and list item (see `unwrap`).
 
 Commands:
     `check <notes>`: check that the curated notes exist and are in the
         format (offline).
+    `unwrap <notes>`: print curated notes (a file, or `-` for standard
+        input) as the release body has them: without soft line breaks (see
+        `unwrap`).
     `publish`: check the curated notes, the settings and the repository,
         then create the release, or, with `CHECK_ONLY=true`, stop after the
         checks; reads its settings from the environment (see `Settings`).
@@ -100,6 +106,36 @@ RELATIVE_LINK = (
     "Relative link (e.g., to a page of the docs): it doesn't resolve in the"
     " GitHub release, so link absolutely (https://...)"
 )
+
+# Unwrapping of the curated notes (see `unwrap`): starts of blocks
+# ATX headings, also without a title
+_BLOCK_HEADING = re.compile(r" {0,3}#{1,6}(?:[ \t]|$)")
+# Thematic breaks and setext heading underlines
+_BLOCK_BREAK = re.compile(
+    r" {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,}|=+[ \t]*|-+[ \t]*)$"
+)
+# List items (also nested), with their text
+_BLOCK_ITEM = re.compile(
+    r"[ \t]*(?:[-*+]|(?P<number>[0-9]{1,9})[.)])(?:[ \t]+(?P<text>.*)|$)"
+)
+# Block quotes, with their text
+_BLOCK_QUOTE = re.compile(r" {0,3}>[ \t]?(?P<text>.*)")
+# Link reference definitions
+_BLOCK_REFERENCE = re.compile(r" {0,3}\[[^\]]+\]:")
+# Delimiter rows of tables
+_TABLE_DELIMITER = re.compile(
+    r"[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$"
+)
+# HTML blocks that can interrupt a paragraph (CommonMark types 1, 2 and 6)
+_BLOCK_HTML = re.compile(
+    r" {0,3}<(?:!--|/?(?:address|article|aside|blockquote|body|center|details"
+    r"|dialog|dd|div|dl|dt|figcaption|figure|footer|form|h[1-6]|head|header|hr"
+    r"|html|li|main|nav|ol|p|pre|script|section|style|summary|table|tbody|td"
+    r"|tfoot|th|thead|tr|ul)(?:[ \t>]|/>|$))",
+    re.IGNORECASE,
+)
+# Lines that start with HTML, blocks of their own outside paragraphs
+_BLOCK_HTML_ANY = re.compile(r" {0,3}</?[A-Za-z!]")
 
 # Release versions: `MAJOR.MINOR[.PATCH]`, with an optional `v` and an
 # optional pre-release (`a`, `alpha`, `b`, `beta`, `rc`, with an optional
@@ -389,6 +425,195 @@ def check(markdown: str) -> list[Finding]:
     return sorted(findings, key=lambda finding: finding.line)
 
 
+def _hard_break(line: str) -> bool:
+    """Return whether a line of Markdown ends with a hard line break.
+
+    Args:
+        line: A line of Markdown.
+
+    Returns:
+        Whether it ends with two spaces, a tab or a backslash.
+    """
+    return line.endswith(("  ", "\t", "\\"))
+
+
+def _is_table(lines: list[str], index: int) -> bool:
+    """Return whether a table starts at a line of Markdown.
+
+    Args:
+        lines: Lines of Markdown.
+        index: Index of the line.
+
+    Returns:
+        Whether the line has a pipe and the next line is a delimiter row.
+    """
+    return (
+        "|" in lines[index]
+        and index + 1 < len(lines)
+        and "-" in lines[index + 1]
+        and _TABLE_DELIMITER.match(lines[index + 1]) is not None
+    )
+
+
+def _interrupts(line: str, in_list: bool) -> bool:
+    """Return whether a line of Markdown starts a block within a paragraph.
+
+    Args:
+        line: A non-blank line of Markdown.
+        in_list: Whether the paragraph is in a list, where every item that
+            isn't empty starts a new item.
+
+    Returns:
+        Whether the line can't continue a paragraph.
+    """
+    if FENCE.match(line) or _BLOCK_HEADING.match(line) or _BLOCK_BREAK.match(line):
+        return True
+    if _BLOCK_QUOTE.match(line) or _BLOCK_HTML.match(line):
+        return True
+    item = _BLOCK_ITEM.match(line)
+    # Empty items don't interrupt a paragraph, nor, outside lists, numbered
+    # items that don't start at 1 (as in CommonMark)
+    return bool(
+        item
+        and item.group("text")
+        and (in_list or item.group("number") in (None, "1"))
+    )
+
+
+def _closes(line: str, fence: tuple[str, int]) -> bool:
+    """Return whether a line closes a fenced code block.
+
+    Args:
+        line: A line of Markdown.
+        fence: Character and length of the opening fence.
+
+    Returns:
+        Whether the line is a fence of the same character, at least as long,
+        and nothing else.
+    """
+    match = FENCE.match(line)
+    return bool(
+        match
+        and match.group("marker")[0] == fence[0]
+        and len(match.group("marker")) >= fence[1]
+        and not match.group("rest").strip()
+    )
+
+
+def unwrap(markdown: str) -> str:
+    """Join the lines of each paragraph and list item of Markdown.
+
+    GitHub shows every line break of a release body, unlike Markdown files
+    in a repository, so curated notes wrapped as Markdown files usually are
+    would show broken lines. Lines of a paragraph, list item or block quote
+    are joined with a space; code blocks, tables, HTML blocks and comments,
+    headings, thematic breaks, link reference definitions and hard line
+    breaks (two spaces or a backslash at the end of a line) stay as they
+    are, and so does the rendered text.
+
+    Args:
+        markdown: Markdown text.
+
+    Returns:
+        The text without soft line breaks, with line feeds only.
+    """
+    text = markdown.replace("\r\n", "\n").replace("\r", "\n")
+    final = text.endswith("\n")
+    lines = text.split("\n")
+    if final:
+        lines.pop()
+    out: list[str] = []
+    # Whether the last line is text that the next line may continue, whether
+    # it is text of a block quote, and whether a list is open (so that
+    # indented lines are no code)
+    open_ = quote = in_list = False
+    fence: tuple[str, int] | None = None
+    comment = table = False
+    for index, line in enumerate(lines):
+        if fence:
+            out.append(line)
+            if _closes(line, fence):
+                fence = None
+            continue
+        if comment:
+            out.append(line)
+            comment = "-->" not in line
+            continue
+        if not line.strip():
+            out.append(line)
+            open_ = quote = table = False
+            continue
+        if table:
+            out.append(line)
+            continue
+        fenced = FENCE.match(line)
+        # A backtick in the info string makes it inline code, not a fence
+        if fenced and not (
+            fenced.group("marker")[0] == "`" and "`" in fenced.group("rest")
+        ):
+            fence = (fenced.group("marker")[0], len(fenced.group("marker")))
+            out.append(line)
+            open_ = quote = False
+            continue
+        if line.lstrip().startswith("<!--"):
+            out.append(line)
+            comment = "-->" not in line.lstrip()[4:]
+            open_ = quote = False
+            continue
+        if _is_table(lines, index):
+            out.append(line)
+            open_ = quote = False
+            table = True
+            continue
+        quoted = _BLOCK_QUOTE.match(line)
+        if quoted:
+            inner = quoted.group("text")
+            plain = bool(
+                inner.strip()
+                and not _interrupts(inner, False)
+                and not _BLOCK_ITEM.match(inner)
+            )
+            if quote and plain and not _hard_break(out[-1]):
+                out[-1] = out[-1].rstrip() + " " + inner.lstrip(" \t")
+            else:
+                out.append(line)
+            quote, open_ = plain, False
+            continue
+        quote = False
+        if open_ and not _interrupts(line, in_list):
+            if _hard_break(out[-1]):
+                out.append(line)
+            else:
+                out[-1] = out[-1].rstrip() + " " + line.lstrip(" \t")
+            continue
+        if _BLOCK_ITEM.match(line):
+            out.append(line)
+            open_ = in_list = True
+            continue
+        heading = _BLOCK_HEADING.match(line)
+        if (
+            heading
+            or _BLOCK_BREAK.match(line)
+            or _BLOCK_REFERENCE.match(line)
+            or _BLOCK_HTML_ANY.match(line)
+        ):
+            out.append(line)
+            open_ = False
+            in_list = in_list and not heading
+            continue
+        indent = len(line) - len(line.lstrip(" \t"))
+        if not in_list and (line.startswith("\t") or indent >= 4):
+            # Indented code
+            out.append(line)
+            open_ = False
+            continue
+        in_list = in_list and indent > 0
+        out.append(line)
+        open_ = True
+    result = "\n".join(out)
+    return result + "\n" if final else result
+
+
 def body(curated: str, generated: str) -> tuple[str, list[str]]:
     """Return the body of a release: curated notes, then generated ones.
 
@@ -399,7 +624,8 @@ def body(curated: str, generated: str) -> tuple[str, list[str]]:
             `generate-notes` response).
 
     Returns:
-        The body: the curated notes, then `## Commits` with the generated
+        The body: the curated notes (unwrapped, see `unwrap`), then
+        `## Commits` with the generated
         notes without their `## What's Changed` header (left out if they list
         no changes), whose last line is the `**Full Changelog**` line; and
         warnings about unexpected generated notes, which are then kept as
@@ -419,7 +645,7 @@ def body(curated: str, generated: str) -> tuple[str, list[str]]:
         changes, last = "\n".join(lines).strip(), []
     else:
         changes, last = "\n".join(lines[:-1]).strip(), [lines[-1]]
-    parts = [curated.removeprefix("\ufeff").strip()]
+    parts = [unwrap(curated.removeprefix("\ufeff")).strip()]
     if changes:
         parts.append(f"## {COMMITS}\n\n{changes}")
     return "\n\n".join(parts + last) + "\n", warnings
@@ -717,21 +943,28 @@ def _is_ours(
         prerelease: Whether the release is a pre-release.
 
     Returns:
-        Whether the release's body starts with the curated notes (followed
-        by nothing or a blank line), its title and pre-release flag are
+        Whether the release's body starts with the curated notes (unwrapped,
+        or as written for releases of earlier versions of the action;
+        followed by nothing or a blank line), its title and pre-release flag are
         those of the settings, and it has an asset with the name of each of
         the settings' assets, with the same SHA-256 (if GitHub reports the
         asset's `digest`).
     """
     text = str(release.get("body") or "").replace("\r\n", "\n").strip()
-    notes = curated.removeprefix("﻿").strip()
+    raw = curated.removeprefix("﻿")
+    # Releases created before the action unwrapped the curated notes have
+    # them as written
+    starts = any(
+        text.startswith(notes)
+        and (text == notes or text[len(notes) :].startswith("\n\n"))
+        for notes in (unwrap(raw).strip(), raw.strip())
+    )
     digests = {
         str(asset.get("name")): str(asset.get("digest") or "")
         for asset in release.get("assets") or []
     }
     return (
-        text.startswith(notes)
-        and (text == notes or text[len(notes) :].startswith("\n\n"))
+        starts
         and release.get("name") == (settings.title or settings.tag)
         and bool(release.get("prerelease")) is prerelease
         and all(
@@ -942,12 +1175,24 @@ def main(
     commands = parser.add_subparsers(dest="command", required=True)
     check_parser = commands.add_parser("check", help="check curated notes")
     check_parser.add_argument("notes", type=Path, help="curated notes")
+    unwrap_parser = commands.add_parser(
+        "unwrap", help="print curated notes as the release body has them"
+    )
+    unwrap_parser.add_argument("notes", help="curated notes, or - for stdin")
     commands.add_parser("publish", help="create the release (settings: env)")
     args = parser.parse_args(argv)
     env = dict(os.environ) if env is None else env
     try:
         if args.command == "check":
             read_notes(args.notes)
+            return 0
+        if args.command == "unwrap":
+            notes = (
+                sys.stdin.read()
+                if args.notes == "-"
+                else Path(args.notes).read_text(encoding="utf-8")
+            )
+            sys.stdout.write(unwrap(notes))
             return 0
         settings = Settings.from_env(env)
         text, url = publish(settings, gh)
