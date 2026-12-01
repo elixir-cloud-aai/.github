@@ -57,6 +57,32 @@ continuation line (#3; #4, #5)
 1. A numbered item (#10)
 """
 
+# CURATED as the release body has it: one line per paragraph and item
+UNWRAPPED = """\
+The release brings a feature. See the [upgrade guide](https://example.org/upgrading/).
+
+## Breaking changes
+
+- A breaking change, described over two lines (#1, #2)
+- Another one, with a lazy continuation line (#3; #4, #5)
+
+## Features
+
+- A feature with an example (#6, #7):
+
+  ```yaml
+  key: value
+  ## not a heading
+  ```
+
+  And more text about it (#8)
+* A bullet with another marker (#9)
+
+## Maintenance
+
+1. A numbered item (#10)
+"""
+
 # As GitHub's `generate-notes` API returns them (`body`)
 GENERATED = """\
 ## What's Changed
@@ -341,7 +367,7 @@ class TestBody(unittest.TestCase):
         """The body is the curated notes, then the generated ones, no header."""
         text, warnings = publish.body(CURATED, GENERATED)
         changes = GENERATED.removeprefix("## What's Changed\n")
-        self.assertEqual(text, f"{CURATED.strip()}\n\n## Commits\n\n{changes}\n")
+        self.assertEqual(text, f"{UNWRAPPED.strip()}\n\n## Commits\n\n{changes}\n")
         self.assertTrue(
             text.endswith(
                 "\n\n**Full Changelog**: https://github.com/o/r/compare/v0.2.0...v0.3.0\n"
@@ -418,6 +444,160 @@ class TestBody(unittest.TestCase):
         text, warnings = publish.body("Intro.\n", generated)
         self.assertNotIn("\n## Security", text)
         self.assertEqual(warnings, [])
+
+
+class TestUnwrap(unittest.TestCase):
+    """Tests of unwrapping curated notes for the release body."""
+
+    def test_cases(self) -> None:
+        """Soft line breaks go, everything else stays as it is."""
+        cases = {
+            "paragraph and link": (
+                "One two\nthree [upgrade\nnotes](https://x/y).\n",
+                "One two three [upgrade notes](https://x/y).\n",
+            ),
+            "paragraphs": ("a\nb\n\nc\nd\n", "a b\n\nc d\n"),
+            "bullets": (
+                "- First item\n  goes on (#1, #2)\n- Second\n  item\n  (#3)\n",
+                "- First item goes on (#1, #2)\n- Second item (#3)\n",
+            ),
+            "lazy continuation": ("- one\ntwo\n", "- one two\n"),
+            "nested items": (
+                "- outer\n  text\n  - inner\n    text\n- next\n",
+                "- outer text\n  - inner text\n- next\n",
+            ),
+            "ordered items": (
+                "1. one\n   more\n2. two\n   more\n",
+                "1. one more\n2. two more\n",
+            ),
+            "empty item": ("-\n  text\n", "-\n  text\n"),
+            "item paragraphs": (
+                "- one\n  two\n\n  three\n  four\n",
+                "- one two\n\n  three four\n",
+            ),
+            "headings": (
+                "intro\ntext\n## Features\n- a\n  b\n",
+                "intro text\n## Features\n- a b\n",
+            ),
+            "fenced code": (
+                "a\nb\n\n```yaml\nx: 1\ny: 2\n```\n\n- i\n  ~~~\n  x\n  y\n  ~~~\n",
+                "a b\n\n```yaml\nx: 1\ny: 2\n```\n\n- i\n  ~~~\n  x\n  y\n  ~~~\n",
+            ),
+            "fence closes with its marker only": (
+                "````\n```\na\nb\n~~~~\n````\nc\nd\n",
+                "````\n```\na\nb\n~~~~\n````\nc d\n",
+            ),
+            "indented code": (
+                "p\n\n    code 1\n    code 2\n\nnext\nline\n",
+                "p\n\n    code 1\n    code 2\n\nnext line\n",
+            ),
+            "indented continuation": ("p\n    more\n", "p more\n"),
+            "hard breaks": ("a\\\nb\nc  \nd\n", "a\\\nb c  \nd\n"),
+            "table": (
+                "T\n| a | b |\n|---|:-:|\n| 1 | 2 |\n\nafter\nit\n",
+                "T\n| a | b |\n|---|:-:|\n| 1 | 2 |\n\nafter it\n",
+            ),
+            "pipe in a paragraph": ("a\n| b\n", "a | b\n"),
+            "comments and HTML": (
+                "<!-- c -->\np\nq\n<!--\nm\nl\n-->\n"
+                "<details>\n<summary>S</summary>\n\nx\ny\n</details>\n",
+                "<!-- c -->\np q\n<!--\nm\nl\n-->\n"
+                "<details>\n<summary>S</summary>\n\nx y\n</details>\n",
+            ),
+            "autolink": ("see\n<https://x.y/z>\n", "see <https://x.y/z>\n"),
+            "block quote": (
+                "> a\n> b\n>\n> - c\n> d\n",
+                "> a b\n>\n> - c\n> d\n",
+            ),
+            "number in a paragraph": (
+                "Released in\n2026. Then\n",
+                "Released in 2026. Then\n",
+            ),
+            "list in a paragraph": ("Steps:\n1. one\n", "Steps:\n1. one\n"),
+            "breaks and setext": ("a\nb\n***\nc\n===\n", "a b\n***\nc\n===\n"),
+            "references": ("[a]: https://x\n[b]: https://y\n",) * 2,
+            "CRLF": ("a\r\nb\r\n", "a b\n"),
+            "no final line feed": ("a\nb", "a b"),
+            "curated notes": (CURATED, UNWRAPPED),
+            "unclosed fence": ("a\nb\n```\nc\nd\n", "a b\n```\nc\nd\n"),
+            "unclosed comment": ("a\nb\n<!--\nc\nd\n", "a b\n<!--\nc\nd\n"),
+            "hard break in a quote": ("> a  \n> b\n> c\n", "> a  \n> b c\n"),
+            "table in an item": (
+                "- a\n  b\n\n  | x | y |\n  |---|---|\n  | 1 | 2 |\n",
+                "- a b\n\n  | x | y |\n  |---|---|\n  | 1 | 2 |\n",
+            ),
+            "fence in an item, then text": (
+                "- a\n  ```\n  x\n  y\n  ```\n  b\n  c\n",
+                "- a\n  ```\n  x\n  y\n  ```\n  b c\n",
+            ),
+            "tab continuation": ("- a\n\tb\n", "- a b\n"),
+            "setext after a list": ("- a\nb\n---\n", "- a b\n---\n"),
+            # Found in review: code, HTML blocks, breaks and multi-line
+            # reference definitions keep their lines
+            "code after a list": (
+                "- a\n\n```\nx\n```\n\n    code\n    more\n",
+                "- a\n\n```\nx\n```\n\n    code\n    more\n",
+            ),
+            "code in an item": (
+                "- item\n\n      code\n      line2\n",
+                "- item\n\n      code\n      line2\n",
+            ),
+            "code after an item paragraph": (
+                "1. a\n\n   b\n   c\n\n       code\n       line2\n",
+                "1. a\n\n   b c\n\n       code\n       line2\n",
+            ),
+            "pre block": (
+                "<pre>\nl1\nl2\n</pre>\na\nb\n",
+                "<pre>\nl1\nl2\n</pre>\na b\n",
+            ),
+            "HTML block up to a blank line": (
+                "<div>\na\nb\n\nc\nd\n",
+                "<div>\na\nb\n\nc d\n",
+            ),
+            "spaced thematic break": ("* * *\nnext\nline\n", "* * *\nnext line\n"),
+            "spaced break after a paragraph": ("p\n- - -\nn\n", "p\n- - -\nn\n"),
+            "setext dash": ("Intro\n-\nmore\ntext\n", "Intro\n-\nmore text\n"),
+            "quote in an item": (
+                "10. ten\n\n    > q\n    > r\n",
+                "10. ten\n\n    > q\n    > r\n",
+            ),
+            "multi-line reference": (
+                '[r]: https://x\n  "t"\npara\n\na\nb\n',
+                '[r]: https://x\n  "t"\npara\n\na b\n',
+            ),
+            "tab is no hard break": ("a\t\nb\n", "a\t b\n"),
+            # Found in the second review round
+            "alert": (
+                "> [!NOTE]\n> Useful text\n> wrapped\n",
+                "> [!NOTE]\n> Useful text wrapped\n",
+            ),
+            "code in a quote": ("> ```\n> code\n> more\n> ```\n",) * 2,
+            "pre in a quote": ("> <pre>\n> a\n> b\n> </pre>\n",) * 2,
+            "code in a quote in an item": (
+                "- item\n\n  > ```\n  > x\n  > y\n  > ```\n",
+            )
+            * 2,
+            "table in a quote": ("> p\n> | a | b |\n> |---|---|\n> | 1 | 2 |\n",)
+            * 2,
+            "leading zeros": ("foo\n01. bar\n",) * 2,
+            "empty item after an item": ("- a\n*\n",) * 2,
+            "indented fence in code": ("```\na\n    ```\nb\nc\n```\n",) * 2,
+            # Found in the automated review
+            "caption block": ("p\nq\n<caption>\nx\n", "p q\n<caption>\nx\n"),
+            "tab-indented fence in code": ("```\na\n\t```\nb\nc\n```\n", "```\na\n\t```\nb\nc\n```\n"),
+            "paragraph after a table and a heading": ("| a |\n|---|\n| 1 |\n## H\np\nq\n", "| a |\n|---|\n| 1 |\n## H\np q\n"),
+            "fence-like line in indented code": ("p\n\n    ```\n    x\n\nq\nr\n", "p\n\n    ```\n    x\n\nq r\n"),
+            "trailing space in a code span": ("`a \nb`\n", "`a  b`\n"),
+        }
+        for name, (markdown, expected) in cases.items():
+            with self.subTest(name):
+                self.assertEqual(publish.unwrap(markdown), expected)
+                self.assertEqual(publish.unwrap(expected), expected)
+                # Only whitespace (and block quote markers) changes
+                self.assertEqual(
+                    [word for word in markdown.split() if word != ">"],
+                    [word for word in expected.split() if word != ">"],
+                )
 
 
 class TestVersions(unittest.TestCase):
@@ -643,7 +823,9 @@ class TestPublish(unittest.TestCase):
         for old in [
             publish.body(CURATED, GENERATED)[0].replace("\n", "\r\n"),
             publish.body(CURATED, "**Full Changelog**: other")[0],
-            CURATED,
+            UNWRAPPED,
+            # Created by an earlier version of the action, which didn't unwrap
+            f"{CURATED.strip()}\n\n**Full Changelog**: other\n",
         ]:
             with self.subTest(old=old):
                 releases = [_release("v1.1.0"), _release("v1.2.0", body=old)]
@@ -657,6 +839,21 @@ class TestPublish(unittest.TestCase):
                 self.assertIn(
                     "::notice::The release v1.2.0 exists already", stderr.getvalue()
                 )
+
+    def test_publish_exists_other_notes(self) -> None:
+        """A release with other curated text, wrapped or not, isn't ours."""
+        for old in [
+            UNWRAPPED.replace("brings a feature", "brings a fix"),
+            CURATED.replace("brings a feature", "brings a fix"),
+            # The curated notes, but not followed by a blank line
+            f"{UNWRAPPED.strip()} more\n",
+        ]:
+            with self.subTest(old=old):
+                releases = [_release("v1.1.0"), _release("v1.2.0", body=old)]
+                gh = FakeGh(releases=releases)
+                with self.assertRaisesRegex(publish.ReleaseError, "exists already"):
+                    publish.publish(self.settings, gh)
+                self.assertFalse(any(call[0] == "release" for call in gh.calls))
 
     def _assets(self, *names: str) -> tuple[Path, ...]:
         """Write files to attach to the release.
@@ -1063,6 +1260,21 @@ class TestMain(unittest.TestCase):
             r"^release create v1\.2\.0 --verify-tag --title v1\.2\.0 --notes-file"
             r" \S+\.md --prerelease=false --latest=true$",
         )
+
+    def test_unwrap(self) -> None:
+        """`unwrap` prints the curated notes as the release body has them."""
+        self.assertEqual(self._main(["unwrap", str(self.notes)]), (0, UNWRAPPED, ""))
+
+    def test_unwrap_missing(self) -> None:
+        """`unwrap` fails with an error annotation for a missing file."""
+        status, stdout, stderr = self._main(["unwrap", str(self.path / "no.md")])
+        self.assertEqual((status, stdout), (1, ""))
+        self.assertIn("::error title=Publish release::Can't read", stderr)
+
+    def test_unwrap_stdin(self) -> None:
+        """`unwrap -` reads standard input."""
+        with mock.patch.object(sys, "stdin", io.StringIO("a\nb\n")):
+            self.assertEqual(self._main(["unwrap", "-"]), (0, "a b\n", ""))
 
     def test_script(self) -> None:
         """The script runs as the action calls it (`check`)."""
