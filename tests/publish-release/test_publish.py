@@ -566,6 +566,22 @@ class TestUnwrap(unittest.TestCase):
                 '[r]: https://x\n  "t"\npara\n\na b\n',
             ),
             "tab is no hard break": ("a\t\nb\n", "a b\n"),
+            # Found in the second review round
+            "alert": (
+                "> [!NOTE]\n> Useful text\n> wrapped\n",
+                "> [!NOTE]\n> Useful text wrapped\n",
+            ),
+            "code in a quote": ("> ```\n> code\n> more\n> ```\n",) * 2,
+            "pre in a quote": ("> <pre>\n> a\n> b\n> </pre>\n",) * 2,
+            "code in a quote in an item": (
+                "- item\n\n  > ```\n  > x\n  > y\n  > ```\n",
+            )
+            * 2,
+            "table in a quote": ("> p\n> | a | b |\n> |---|---|\n> | 1 | 2 |\n",)
+            * 2,
+            "leading zeros": ("foo\n01. bar\n",) * 2,
+            "empty item after an item": ("- a\n*\n",) * 2,
+            "indented fence in code": ("```\na\n    ```\nb\nc\n```\n",) * 2,
         }
         for name, (markdown, expected) in cases.items():
             with self.subTest(name):

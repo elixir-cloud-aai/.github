@@ -137,6 +137,10 @@ _BLOCK_HTML = re.compile(
 _BLOCK_HTML_RAW = re.compile(
     r" {0,3}<(?P<tag>pre|script|style|textarea)(?:[ \t>]|$)", re.IGNORECASE
 )
+# GitHub's alerts (`> [!NOTE]`), on their own line in block quotes
+_ALERT = re.compile(
+    r"[ \t]*\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*$", re.IGNORECASE
+)
 # Lines that start with any HTML (also inline, e.g., `<a>` or an autolink):
 # kept on their own line outside paragraphs; within a paragraph, only
 # `_BLOCK_HTML` interrupts it
@@ -476,31 +480,36 @@ def _interrupts(line: str, in_list: bool) -> bool:
     if _BLOCK_QUOTE.match(line) or _BLOCK_HTML.match(line):
         return True
     item = _BLOCK_ITEM.match(line)
-    # Empty items don't interrupt a paragraph, nor, outside lists, numbered
-    # items that don't start at 1 (as in CommonMark)
-    return bool(
-        item
-        and item.group("text")
-        and (in_list or item.group("number") in (None, "1"))
+    if not item:
+        return False
+    # In a list, every item starts a new one (kept on its line even if it
+    # only continues the paragraph); outside lists, as in CommonMark, empty
+    # items don't interrupt a paragraph, nor numbered items that don't start
+    # at 1
+    number = item.group("number")
+    return in_list or bool(
+        item.group("text") and (number is None or int(number) == 1)
     )
 
 
-def _closes(line: str, fence: tuple[str, int]) -> bool:
+def _closes(line: str, fence: tuple[str, int, int]) -> bool:
     """Return whether a line closes a fenced code block.
 
     Args:
         line: A line of Markdown.
-        fence: Character and length of the opening fence.
+        fence: Character, length and indentation of the opening fence.
 
     Returns:
         Whether the line is a fence of the same character, at least as long,
-        and nothing else.
+        indented by less than 4 spaces more than the opening one, and nothing
+        else.
     """
     match = FENCE.match(line)
     return bool(
         match
         and match.group("marker")[0] == fence[0]
         and len(match.group("marker")) >= fence[1]
+        and len(line) - len(line.lstrip(" \t")) < fence[2] + 4
         and not match.group("rest").strip()
     )
 
@@ -560,7 +569,10 @@ def unwrap(markdown: str) -> str:
     # it is text of a block quote, and whether a list is open (where every
     # item starts a new one)
     open_ = quote = in_list = table = False
-    fence: tuple[str, int] | None = None
+    # Whether the current block quote holds code, HTML or a table, so that
+    # its lines are kept as they are
+    frozen = False
+    fence: tuple[str, int, int] | None = None
     # The end of a block kept as it is (see `_verbatim_end`)
     until: str | None = None
     for index, line in enumerate(lines):
@@ -576,7 +588,7 @@ def unwrap(markdown: str) -> str:
             continue
         if not line.strip():
             out.append(line)
-            open_ = quote = table = False
+            open_ = quote = table = frozen = False
             continue
         if table:
             out.append(line)
@@ -586,7 +598,9 @@ def unwrap(markdown: str) -> str:
         if fenced and not (
             fenced.group("marker")[0] == "`" and "`" in fenced.group("rest")
         ):
-            fence = (fenced.group("marker")[0], len(fenced.group("marker")))
+            marker = fenced.group("marker")
+            indent = len(line) - len(line.lstrip(" \t"))
+            fence = (marker[0], len(marker), indent)
             out.append(line)
             open_ = quote = False
             continue
@@ -598,12 +612,17 @@ def unwrap(markdown: str) -> str:
         quoted = _BLOCK_QUOTE.match(line)
         if quoted:
             inner = quoted.group("text")
+            # Code, HTML and tables keep the rest of the quote as it is
+            frozen = frozen or bool(
+                FENCE.match(inner) or _BLOCK_HTML_ANY.match(inner) or "|" in inner
+            )
             plain = bool(
-                inner.strip()
+                not frozen
+                and inner.strip()
                 and not _interrupts(inner, False)
                 and not _BLOCK_ITEM.match(inner)
-                and not _BLOCK_HTML_ANY.match(inner)
                 and not _BLOCK_REFERENCE.match(inner)
+                and not _ALERT.match(inner)
                 and not inner.startswith(("    ", "\t"))
             )
             if quote and plain and not _hard_break(out[-1]):
@@ -612,7 +631,7 @@ def unwrap(markdown: str) -> str:
                 out.append(line)
             quote, open_ = plain, False
             continue
-        quote = False
+        quote = frozen = False
         if open_ and not _interrupts(line, in_list):
             if _hard_break(out[-1]):
                 out.append(line)
@@ -985,9 +1004,9 @@ def _is_ours(
     Returns:
         Whether the release's body starts with the curated notes (unwrapped,
         or as written for releases of earlier versions of the action;
-        followed by nothing or a blank line), its title and pre-release flag are
-        those of the settings, and it has an asset with the name of each of
-        the settings' assets, with the same SHA-256 (if GitHub reports the
+        followed by nothing or a blank line), its title and pre-release flag
+        are those of the settings, and it has an asset with the name of each
+        of the settings' assets, with the same SHA-256 (if GitHub reports the
         asset's `digest`).
     """
     text = str(release.get("body") or "").replace("\r\n", "\n").strip()
