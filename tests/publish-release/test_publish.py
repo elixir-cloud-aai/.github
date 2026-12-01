@@ -470,7 +470,7 @@ class TestUnwrap(unittest.TestCase):
                 "1. one\n   more\n2. two\n   more\n",
                 "1. one more\n2. two more\n",
             ),
-            "empty item": ("-\n  text\n", "- text\n"),
+            "empty item": ("-\n  text\n", "-\n  text\n"),
             "item paragraphs": (
                 "- one\n  two\n\n  three\n  four\n",
                 "- one two\n\n  three four\n",
@@ -519,6 +519,53 @@ class TestUnwrap(unittest.TestCase):
             "CRLF": ("a\r\nb\r\n", "a b\n"),
             "no final line feed": ("a\nb", "a b"),
             "curated notes": (CURATED, UNWRAPPED),
+            "unclosed fence": ("a\nb\n```\nc\nd\n", "a b\n```\nc\nd\n"),
+            "unclosed comment": ("a\nb\n<!--\nc\nd\n", "a b\n<!--\nc\nd\n"),
+            "hard break in a quote": ("> a  \n> b\n> c\n", "> a  \n> b c\n"),
+            "table in an item": (
+                "- a\n  b\n\n  | x | y |\n  |---|---|\n  | 1 | 2 |\n",
+                "- a b\n\n  | x | y |\n  |---|---|\n  | 1 | 2 |\n",
+            ),
+            "fence in an item, then text": (
+                "- a\n  ```\n  x\n  y\n  ```\n  b\n  c\n",
+                "- a\n  ```\n  x\n  y\n  ```\n  b c\n",
+            ),
+            "tab continuation": ("- a\n\tb\n", "- a b\n"),
+            "setext after a list": ("- a\nb\n---\n", "- a b\n---\n"),
+            # Found in review: code, HTML blocks, breaks and multi-line
+            # reference definitions keep their lines
+            "code after a list": (
+                "- a\n\n```\nx\n```\n\n    code\n    more\n",
+                "- a\n\n```\nx\n```\n\n    code\n    more\n",
+            ),
+            "code in an item": (
+                "- item\n\n      code\n      line2\n",
+                "- item\n\n      code\n      line2\n",
+            ),
+            "code after an item paragraph": (
+                "1. a\n\n   b\n   c\n\n       code\n       line2\n",
+                "1. a\n\n   b c\n\n       code\n       line2\n",
+            ),
+            "pre block": (
+                "<pre>\nl1\nl2\n</pre>\na\nb\n",
+                "<pre>\nl1\nl2\n</pre>\na b\n",
+            ),
+            "HTML block up to a blank line": (
+                "<div>\na\nb\n\nc\nd\n",
+                "<div>\na\nb\n\nc d\n",
+            ),
+            "spaced thematic break": ("* * *\nnext\nline\n", "* * *\nnext line\n"),
+            "spaced break after a paragraph": ("p\n- - -\nn\n", "p\n- - -\nn\n"),
+            "setext dash": ("Intro\n-\nmore\ntext\n", "Intro\n-\nmore text\n"),
+            "quote in an item": (
+                "10. ten\n\n    > q\n    > r\n",
+                "10. ten\n\n    > q\n    > r\n",
+            ),
+            "multi-line reference": (
+                '[r]: https://x\n  "t"\npara\n\na\nb\n',
+                '[r]: https://x\n  "t"\npara\n\na b\n',
+            ),
+            "tab is no hard break": ("a\t\nb\n", "a b\n"),
         }
         for name, (markdown, expected) in cases.items():
             with self.subTest(name):
@@ -770,6 +817,21 @@ class TestPublish(unittest.TestCase):
                 self.assertIn(
                     "::notice::The release v1.2.0 exists already", stderr.getvalue()
                 )
+
+    def test_publish_exists_other_notes(self) -> None:
+        """A release with other curated text, wrapped or not, isn't ours."""
+        for old in [
+            UNWRAPPED.replace("brings a feature", "brings a fix"),
+            CURATED.replace("brings a feature", "brings a fix"),
+            # The curated notes, but not followed by a blank line
+            f"{UNWRAPPED.strip()} more\n",
+        ]:
+            with self.subTest(old=old):
+                releases = [_release("v1.1.0"), _release("v1.2.0", body=old)]
+                gh = FakeGh(releases=releases)
+                with self.assertRaisesRegex(publish.ReleaseError, "exists already"):
+                    publish.publish(self.settings, gh)
+                self.assertFalse(any(call[0] == "release" for call in gh.calls))
 
     def _assets(self, *names: str) -> tuple[Path, ...]:
         """Write files to attach to the release.
@@ -1180,6 +1242,12 @@ class TestMain(unittest.TestCase):
     def test_unwrap(self) -> None:
         """`unwrap` prints the curated notes as the release body has them."""
         self.assertEqual(self._main(["unwrap", str(self.notes)]), (0, UNWRAPPED, ""))
+
+    def test_unwrap_missing(self) -> None:
+        """`unwrap` fails with an error annotation for a missing file."""
+        status, stdout, stderr = self._main(["unwrap", str(self.path / "no.md")])
+        self.assertEqual((status, stdout), (1, ""))
+        self.assertIn("::error title=Publish release::Can't read", stderr)
 
     def test_unwrap_stdin(self) -> None:
         """`unwrap -` reads standard input."""

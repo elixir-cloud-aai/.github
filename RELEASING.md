@@ -129,7 +129,8 @@ The curated notes `docs/releases/vX.Y.Z.md` start with the title
 No other headings and no `TODO`. Wrap the notes like other Markdown files:
 GitHub shows every line break of a release body, so the release joins the
 lines of each paragraph and list item (code blocks, tables and hard line
-breaks stay as they are). The workflow appends:
+breaks stay as they are; `release.sh notes` needs Python 3.10 or later as
+`python3` for this). The workflow appends:
 
 1. `## Commits`: GitHub's generated notes, without their `## What's Changed`
    header.

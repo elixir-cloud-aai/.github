@@ -23,8 +23,7 @@ Commands:
     `check <notes>`: check that the curated notes exist and are in the
         format (offline).
     `unwrap <notes>`: print curated notes (a file, or `-` for standard
-        input) as the release body has them: without soft line breaks (see
-        `unwrap`).
+        input) as the release body has them, without soft line breaks.
     `publish`: check the curated notes, the settings and the repository,
         then create the release, or, with `CHECK_ONLY=true`, stop after the
         checks; reads its settings from the environment (see `Settings`).
@@ -131,10 +130,16 @@ _BLOCK_HTML = re.compile(
     r" {0,3}<(?:!--|/?(?:address|article|aside|blockquote|body|center|details"
     r"|dialog|dd|div|dl|dt|figcaption|figure|footer|form|h[1-6]|head|header|hr"
     r"|html|li|main|nav|ol|p|pre|script|section|style|summary|table|tbody|td"
-    r"|tfoot|th|thead|tr|ul)(?:[ \t>]|/>|$))",
+    r"|tfoot|th|thead|tr|ul|textarea)(?:[ \t>]|/>|$))",
     re.IGNORECASE,
 )
-# Lines that start with HTML, blocks of their own outside paragraphs
+# HTML blocks that end with their closing tag (CommonMark type 1)
+_BLOCK_HTML_RAW = re.compile(
+    r" {0,3}<(?P<tag>pre|script|style|textarea)(?:[ \t>]|$)", re.IGNORECASE
+)
+# Lines that start with any HTML (also inline, e.g., `<a>` or an autolink):
+# kept on their own line outside paragraphs; within a paragraph, only
+# `_BLOCK_HTML` interrupts it
 _BLOCK_HTML_ANY = re.compile(r" {0,3}</?[A-Za-z!]")
 
 # Release versions: `MAJOR.MINOR[.PATCH]`, with an optional `v` and an
@@ -432,9 +437,9 @@ def _hard_break(line: str) -> bool:
         line: A line of Markdown.
 
     Returns:
-        Whether it ends with two spaces, a tab or a backslash.
+        Whether it ends with two spaces or a backslash.
     """
-    return line.endswith(("  ", "\t", "\\"))
+    return line.endswith(("  ", "\\"))
 
 
 def _is_table(lines: list[str], index: int) -> bool:
@@ -500,6 +505,30 @@ def _closes(line: str, fence: tuple[str, int]) -> bool:
     )
 
 
+def _verbatim_end(line: str) -> str | None:
+    """Return how a block kept as it is ends, if a line starts one.
+
+    Args:
+        line: A non-blank line of Markdown that starts a block.
+
+    Returns:
+        The text that ends the block (case-insensitive; the block ends with
+        the line that has it), `""` for a block up to a blank line (other
+        HTML blocks and link reference definitions, which may continue on
+        the next lines), or `None` if the line starts no such block or the
+        block ends on the line.
+    """
+    raw = _BLOCK_HTML_RAW.match(line)
+    if raw:
+        end = f"</{raw.group('tag').lower()}>"
+        return None if end in line.lower()[raw.end() :] else end
+    if line.lstrip().startswith("<!--"):
+        return None if "-->" in line.lstrip()[4:] else "-->"
+    if _BLOCK_REFERENCE.match(line) or _BLOCK_HTML_ANY.match(line):
+        return ""
+    return None
+
+
 def unwrap(markdown: str) -> str:
     """Join the lines of each paragraph and list item of Markdown.
 
@@ -509,7 +538,11 @@ def unwrap(markdown: str) -> str:
     are joined with a space; code blocks, tables, HTML blocks and comments,
     headings, thematic breaks, link reference definitions and hard line
     breaks (two spaces or a backslash at the end of a line) stay as they
-    are, and so does the rendered text.
+    are, and so does the rendered text. It covers the subset of CommonMark
+    and GitHub Flavored Markdown that release notes use, and errs on the
+    side of keeping lines: lines it can't place (e.g., lazy continuations of
+    block quotes, or text after a blank line indented by 4 or more spaces,
+    which may be code) stay on their own, which only keeps their breaks.
 
     Args:
         markdown: Markdown text.
@@ -524,20 +557,22 @@ def unwrap(markdown: str) -> str:
         lines.pop()
     out: list[str] = []
     # Whether the last line is text that the next line may continue, whether
-    # it is text of a block quote, and whether a list is open (so that
-    # indented lines are no code)
-    open_ = quote = in_list = False
+    # it is text of a block quote, and whether a list is open (where every
+    # item starts a new one)
+    open_ = quote = in_list = table = False
     fence: tuple[str, int] | None = None
-    comment = table = False
+    # The end of a block kept as it is (see `_verbatim_end`)
+    until: str | None = None
     for index, line in enumerate(lines):
         if fence:
             out.append(line)
             if _closes(line, fence):
                 fence = None
             continue
-        if comment:
+        if until is not None:
             out.append(line)
-            comment = "-->" not in line
+            if (until and until in line.lower()) or (not until and not line.strip()):
+                until = None
             continue
         if not line.strip():
             out.append(line)
@@ -555,11 +590,6 @@ def unwrap(markdown: str) -> str:
             out.append(line)
             open_ = quote = False
             continue
-        if line.lstrip().startswith("<!--"):
-            out.append(line)
-            comment = "-->" not in line.lstrip()[4:]
-            open_ = quote = False
-            continue
         if _is_table(lines, index):
             out.append(line)
             open_ = quote = False
@@ -572,6 +602,9 @@ def unwrap(markdown: str) -> str:
                 inner.strip()
                 and not _interrupts(inner, False)
                 and not _BLOCK_ITEM.match(inner)
+                and not _BLOCK_HTML_ANY.match(inner)
+                and not _BLOCK_REFERENCE.match(inner)
+                and not inner.startswith(("    ", "\t"))
             )
             if quote and plain and not _hard_break(out[-1]):
                 out[-1] = out[-1].rstrip() + " " + inner.lstrip(" \t")
@@ -586,26 +619,33 @@ def unwrap(markdown: str) -> str:
             else:
                 out[-1] = out[-1].rstrip() + " " + line.lstrip(" \t")
             continue
-        if _BLOCK_ITEM.match(line):
-            out.append(line)
-            open_ = in_list = True
-            continue
         heading = _BLOCK_HEADING.match(line)
-        if (
-            heading
-            or _BLOCK_BREAK.match(line)
-            or _BLOCK_REFERENCE.match(line)
-            or _BLOCK_HTML_ANY.match(line)
-        ):
+        # Before list items, which `* * *` and `-` also look like
+        if heading or _BLOCK_BREAK.match(line):
             out.append(line)
             open_ = False
             in_list = in_list and not heading
             continue
         indent = len(line) - len(line.lstrip(" \t"))
-        if not in_list and (line.startswith("\t") or indent >= 4):
-            # Indented code
+        if line.startswith("\t") or indent >= 4:
+            # Indented code, also in list items (or text of an item indented
+            # as much, which then keeps its lines)
             out.append(line)
             open_ = False
+            continue
+        if _BLOCK_ITEM.match(line):
+            out.append(line)
+            open_ = in_list = True
+            continue
+        end = _verbatim_end(line)
+        if (
+            end is not None
+            or _BLOCK_HTML_RAW.match(line)
+            or line.lstrip().startswith("<!--")
+        ):
+            out.append(line)
+            open_ = False
+            until = end
             continue
         in_list = in_list and indent > 0
         out.append(line)
@@ -625,9 +665,9 @@ def body(curated: str, generated: str) -> tuple[str, list[str]]:
 
     Returns:
         The body: the curated notes (unwrapped, see `unwrap`), then
-        `## Commits` with the generated
-        notes without their `## What's Changed` header (left out if they list
-        no changes), whose last line is the `**Full Changelog**` line; and
+        `## Commits` with the generated notes without their
+        `## What's Changed` header (left out if they list no changes), whose
+        last line is the `**Full Changelog**` line; and
         warnings about unexpected generated notes, which are then kept as
         they are (so that an unexpected format doesn't fail the release
         after its artefacts were published).
@@ -1187,11 +1227,16 @@ def main(
             read_notes(args.notes)
             return 0
         if args.command == "unwrap":
-            notes = (
-                sys.stdin.read()
-                if args.notes == "-"
-                else Path(args.notes).read_text(encoding="utf-8")
-            )
+            try:
+                notes = (
+                    sys.stdin.read()
+                    if args.notes == "-"
+                    else Path(args.notes).read_text(encoding="utf-8")
+                )
+            except (OSError, UnicodeDecodeError) as error:
+                raise ReleaseError(
+                    f"Can't read the curated notes {args.notes}: {error}"
+                ) from error
             sys.stdout.write(unwrap(notes))
             return 0
         settings = Settings.from_env(env)
