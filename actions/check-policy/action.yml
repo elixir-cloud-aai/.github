@@ -1,0 +1,102 @@
+---
+# Called from the `prepare` job of each repository's release workflow and
+# from pull request CI; see the README of this action
+name: Check policy
+description: >-
+  Fail unless the repository meets the organisation's repository policy
+  (policy/repo-policy.yaml) at the given gate and tier, checked read-only
+  by the repo-policy engine.
+inputs:
+  repo:
+    description: >-
+      Name of the repository to check, without owner. Default is the
+      repository of the workflow run.
+    required: false
+    default: ${{ github.event.repository.name }}
+  gate:
+    description: >-
+      Which items: `release` (release-blocking items only), `align` (every
+      item that applies) or `all` (also those that don't apply, as `n/a`).
+    required: false
+    default: release
+  tier:
+    description: >-
+      The highest credential the run has: `files` (a clone only, no API
+      calls), `public` (the job's `GITHUB_TOKEN`) or `admin`. Items that
+      need a higher tier are listed in a notice, not failed.
+    required: false
+    default: public
+  spec:
+    description: >-
+      The spec: a file path, or `gh:<owner>/<repo>/<path>@<ref>`. Default
+      is the organisation's spec on `main`, so that a policy change reaches
+      every repository at once.
+    required: false
+    default: gh:elixir-cloud-aai/.github/policy/repo-policy.yaml@main
+  clone:
+    description: >-
+      Path of a checkout of the repository; the file checks then read the
+      files git tracks there (e.g., at the release commit) instead of the
+      default branch through the API. Empty for no checkout.
+    required: false
+    default: ""
+  paths-from:
+    description: >-
+      Base ref (e.g., `origin/dev`): check only the items whose paths the
+      checkout's HEAD changed against it, for pull requests. Needs `clone`
+      with the base's history. Empty for every item.
+    required: false
+    default: ""
+  engine-ref:
+    description: >-
+      Commit SHA of uniqueg/lloping-llama whose repo-policy engine is
+      installed.
+    required: false
+    default: added2d7f4a3622749884ec4b5fe1c815a7a5849
+  token:
+    description: >-
+      Token for the GitHub API; the job's `GITHUB_TOKEN` needs
+      `contents: read`, plus `issues: read` for the issue labels.
+    required: false
+    default: ${{ github.token }}
+outputs:
+  engine:
+    description: >-
+      Path of the installed `repo-policy` executable, for further commands
+      in later steps (e.g., `validate`).
+    value: ${{ steps.install.outputs.engine }}
+runs:
+  using: composite
+  steps:
+    - name: Install repo-policy engine
+      id: install
+      shell: bash
+      # Inputs go in through the environment, never into the script
+      env:
+        ENGINE_REF: ${{ inputs.engine-ref }}
+      run: |
+        if [[ ! "${ENGINE_REF}" =~ ^[0-9a-f]{40}$ ]]; then
+          echo "::error title=Check policy::Invalid engine-ref '${ENGINE_REF}': expected a full commit SHA"
+          exit 1
+        fi
+        if ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 12))'; then
+          echo "::error title=Check policy::The engine needs Python 3.12 or later as python3"
+          exit 1
+        fi
+        venv="${RUNNER_TEMP}/check-policy-engine"
+        python3 -m venv "${venv}"
+        "${venv}/bin/pip" install --quiet --disable-pip-version-check \
+          "repo-policy @ git+https://github.com/uniqueg/lloping-llama@${ENGINE_REF}#subdirectory=policy"
+        echo "engine=${venv}/bin/repo-policy" >> "${GITHUB_OUTPUT}"
+    - name: Check repository policy
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        ENGINE: ${{ steps.install.outputs.engine }}
+        SPEC: ${{ inputs.spec }}
+        REPO: ${{ inputs.repo }}
+        GATE: ${{ inputs.gate }}
+        TIER: ${{ inputs.tier }}
+        CLONE: ${{ inputs.clone }}
+        PATHS_FROM: ${{ inputs.paths-from }}
+      run: python3 -I "${GITHUB_ACTION_PATH}/check.py"
