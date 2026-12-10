@@ -3,8 +3,9 @@
 # Markdown, YAML (issue forms, workflows, the Dependabot configuration and
 # the composite actions in `actions/`) and the workflows (actionlint), test
 # the composite actions (each action adds its tests to the `test` job) and
-# the release scripts, and validate the repository policy (`policy` job). The `Release` workflow (`release.yml`) requires a
-# passed run for the push of the commit of a release tag to `main`.
+# the release scripts, and validate the repository policy (`policy` job).
+# The `Release` workflow (`release.yml`) requires a passed run for the push
+# of the commit of a release tag to `main`.
 # The gate `passed` ("CI passed") is the only required check. No `paths:`
 # filters, so that the gate always reports; skip jobs with `if:` instead (and
 # allow the skip in the gate)
@@ -415,12 +416,14 @@ jobs:
           gate: align
           tier: files
           clone: .
+      # Failed because of the gap, not before the check
       - name: Expect the spec with a gap to fail
         env:
           OUTCOME: ${{ steps.gap.outcome }}
+          FAILED: ${{ steps.gap.outputs.failed }}
         run: |
-          if [[ "${OUTCOME}" != failure ]]; then
-            echo "::error::Expected the check of the spec with a gap to fail, got ${OUTCOME}"
+          if [[ "${OUTCOME}" != failure || "${FAILED}" != test.gap ]]; then
+            echo "::error::Expected the check to fail on test.gap, got ${OUTCOME} (${FAILED})"
             exit 1
           fi
       # Informs the pull request; fails only on an invalid spec or base

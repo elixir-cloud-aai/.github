@@ -33,12 +33,13 @@ files][gh-health-files]):
 
 ### No overrides
 
-No repository of the organisation may override these files, and there are
-no exceptions: the organisation's policies bind every repository, whoever
+No repository of the organisation may override these files, and there are no
+exceptions: the organisation's policies bind every repository, whoever
 maintains it. A repository that still has an override is being brought into
 line; until then, GitHub shows the repository's file instead of the
-organisation's. The policy covers the files above, not the discussion forms,
-which GitHub doesn't inherit.
+organisation's. Only this repository, which holds the defaults, has them
+(recorded in the [repository policy](#repository-policy)). The policy covers
+the files above, not the discussion forms, which GitHub doesn't inherit.
 
 - **Why:** GitHub uses a repository's own file instead of the default, in
   the root, in `docs/` or in `.github/`, and in any letter case. One
@@ -110,10 +111,11 @@ repository policy: what every repository must meet, by lifecycle status
 (`prototype`, `testbed`, `production`) and by what it builds, from settings,
 rulesets and environments to workflows, community files, labels, Dependabot
 and citation metadata. A program checks it, read-only: the
-[`check-policy`](actions/check-policy/README.md) action in release
-workflows and on pull requests, and the organisation's scheduled sweep.
-Exceptions are only possible there, with a reason and an expiry date. See
-[`policy/README.md`](policy/README.md) for the format and how to change it.
+[`check-policy`](actions/check-policy/README.md) action in release workflows
+and on pull requests and, once it is set up, the organisation's scheduled
+sweep. Exceptions are only possible there, with a reason and an expiry date.
+See [`policy/README.md`](policy/README.md) for the format and how to change
+it.
 
 ## Shared actions
 

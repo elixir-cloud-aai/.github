@@ -42,6 +42,10 @@ repos:
         reason: This repository provides the organisation's default contributing guide
         decision: README.md "No overrides"
         expires: 2027-06-01
+      - item: environments.release
+        reason: The leads team approves releases of the shared actions, not one maintainer
+        decision: RELEASING.md "Repository settings"
+        expires: 2027-06-01
       - item: settings.discussions
         reason: This repository is the source of the organisation's discussion board
         decision: README.md "Community health files"
@@ -272,7 +276,7 @@ items:
 
   - id: ci.gate
     title: ci.yml / CI with the gate job passed / CI passed, which needs every job
-    why: GitHub Actions conventions (K-GHA)
+    why: GitHub Actions conventions of uniqueg/lloping-llama (agents/contract-reviewer.md)
     applies: {status: testbed}
     tier: files
     paths: [".github/workflows/ci.yml", ".github/workflows/ci.yaml"]
@@ -424,7 +428,7 @@ items:
 
   - id: rulesets.default-branch
     title: A ruleset on the default branch; the CI gate is its only required check
-    why: GitHub Actions conventions (K-GHA)
+    why: GitHub Actions conventions of uniqueg/lloping-llama (agents/contract-reviewer.md)
     applies: {status: testbed}
     tier: public
     check:
@@ -581,7 +585,7 @@ items:
 
   - id: citation.file
     title: CITATION.cff with title, authors, version and release date
-    why: Citation conventions (K-CITATION)
+    why: Zenodo archives each release with the CITATION.cff of the tagged commit
     applies: {status: production, kinds: [python, pypi, npm, image, helm-chart]}
     tier: files
     paths: [CITATION.cff]
@@ -626,7 +630,7 @@ items:
 
   - id: release.workflow
     title: release.yml / Release with kebab-case job IDs
-    why: GitHub Actions conventions (K-GHA)
+    why: GitHub Actions conventions of uniqueg/lloping-llama (agents/contract-reviewer.md)
     applies: {status: production}
     tier: files
     paths: [".github/workflows/release.yml", ".github/workflows/release.yaml"]
@@ -647,7 +651,7 @@ items:
     check:
       type: file
       path: .github/workflows/release.yml
-      regex: '^\s*(-\s+)?uses:\s*elixir-cloud-aai/\.github/actions/check-release@[0-9a-f]{40}'
+      regex: '^\s*(-\s+)?uses:\s*["'']?elixir-cloud-aai/\.github/actions/check-release@[0-9a-f]{40}'
     fix: {class: agent-pr, lane: full}
     release_blocking: false
     visibility: public
@@ -660,7 +664,7 @@ items:
     check:
       type: file
       path: .github/workflows/release.yml
-      regex: '^\s*(-\s+)?uses:\s*elixir-cloud-aai/\.github/actions/publish-release@[0-9a-f]{40}'
+      regex: '^\s*(-\s+)?uses:\s*["'']?elixir-cloud-aai/\.github/actions/publish-release@[0-9a-f]{40}'
     fix: {class: agent-pr, lane: full}
     release_blocking: false
     visibility: public
@@ -680,7 +684,7 @@ items:
 
   - id: scan.workflow
     title: scan.yml / Scan rescans the released images on a schedule
-    why: GitHub Actions conventions (K-GHA)
+    why: GitHub Actions conventions of uniqueg/lloping-llama (agents/contract-reviewer.md)
     applies: {status: production, kinds: [image]}
     tier: files
     paths: [".github/workflows/scan.yml", ".github/workflows/scan.yaml"]

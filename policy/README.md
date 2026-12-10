@@ -17,7 +17,7 @@ format:
   `prepare` job of release workflows (release-blocking items) and on pull
   requests (the items whose files a pull request changes);
 - the organisation's sweep, on a schedule, which also reads the items only
-  an admin can see;
+  an admin can see (planned);
 - this repository's CI (job `policy`), which validates the spec and shows
   what a change requires (see [Changing the policy](#changing-the-policy)).
 
@@ -103,6 +103,13 @@ what it costs before it is merged.
 The spec is read from `main` when the checks run, so a merged change
 reaches every repository at once, also their release gates. If a change
 would block a pending release, add an exception in the same pull request.
+
+Repositories pin a release of `check-policy`, and with it the engine of
+that release (`engine-ref`), so the spec on `main` must stay readable by
+the engines of the releases still in use: a change that uses a feature of
+a newer engine (a new check type or field) waits until the repositories
+have moved to a release with that engine. CI validates the spec with the
+engine of the current `engine-ref` only.
 
 Run the checks locally (Python 3.12 or later; `gh` logged in for anything
 beyond `validate` and checks of a clone at tier `files`):
