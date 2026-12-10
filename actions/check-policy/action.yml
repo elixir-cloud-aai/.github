@@ -68,7 +68,9 @@ outputs:
   failed:
     description: >-
       IDs of the public items that failed, separated by spaces; empty if
-      none (private items are only counted in `failed-private`).
+      none (private items are only counted in `failed-private`). Set only
+      when the engine produced results: read it together with the step's
+      outcome.
     value: ${{ steps.check.outputs.failed }}
   failed-private:
     description: The number of private items that failed.
@@ -98,7 +100,7 @@ runs:
           echo "::error title=Check policy::Invalid engine-ref '${ENGINE_REF}': expected a full commit SHA"
           exit 1
         fi
-        venv="${RUNNER_TEMP}/check-policy-engine"
+        venv="${RUNNER_TEMP}/check-policy-engine-${ENGINE_REF}"
         "${PYTHON}" -m venv "${venv}"
         pip=("${venv}/bin/pip" install --quiet --disable-pip-version-check)
         "${pip[@]}" --require-hashes --only-binary :all: \

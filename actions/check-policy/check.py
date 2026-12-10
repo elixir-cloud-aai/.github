@@ -418,6 +418,10 @@ def main(env: dict[str, str] | None = None, run: Runner = _run) -> int:
     if status == 1 and not failed:
         lines.append(annotation("error", "The engine reported gaps (exit status 1)"))
         failed = True
+    unchecked = any(entry.get("status") == "not-checked" for entry in data["results"])
+    if status == 3 and not unchecked:
+        lines.append(annotation("error", "The engine reported unchecked items (exit status 3)"))
+        failed = True
     for line in lines:
         print(line, file=sys.stderr)
     if settings.summary:

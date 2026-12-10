@@ -402,6 +402,28 @@ class CheckTest(unittest.TestCase):
         self.assertIn("1 item needs a higher tier", err)
         self.assertIn(": - and 1 private item", err)
 
+    def test_higher_tier_public_and_private(self) -> None:
+        """A notice of public and private items names the public ones only."""
+        engine = Engine(
+            output(
+                [
+                    result("a.b", "not-checked", ["needs tier admin"]),
+                    result("p.q", "not-checked", ["needs tier admin"], visibility="private"),
+                ]
+            ),
+            status=3,
+        )
+        status, _, err = self.run_check(engine)
+        self.assertEqual(status, 0)
+        self.assertIn(": a.b and 1 private item", err)
+        self.assertNotIn("p.q", err)
+
+    def test_unchecked_exit_without_unchecked_results(self) -> None:
+        """Unchecked items by exit status that the results don't show fail the check."""
+        status, _, err = self.run_check(Engine(output([result("a.b", "ok")]), status=3))
+        self.assertEqual(status, 1)
+        self.assertIn("The engine reported unchecked items (exit status 3)", err)
+
     def test_private_excepted_hidden(self) -> None:
         """A private exception appears neither in a notice nor in the summary."""
         exception = {"reason": "secret reason", "expires": "2027-01-01"}

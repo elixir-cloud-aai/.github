@@ -150,7 +150,9 @@ see [gate](../gate/README.md)).
 - `engine`: the path of the installed `repo-policy` executable, for
   further commands in later steps of the job (e.g., `repo-policy validate`).
 - `failed`: the IDs of the public items that failed, separated by spaces;
-  empty if none.
+  empty if none. Both `failed` and `failed-private` are set only when the
+  engine produced results (not for invalid inputs or an engine error), so
+  read them together with the step's outcome.
 - `failed-private`: the number of private items that failed.
 
 ## Tests

@@ -33,13 +33,14 @@ files][gh-health-files]):
 
 ### No overrides
 
-No repository of the organisation may override these files, and there are no
-exceptions: the organisation's policies bind every repository, whoever
-maintains it. A repository that still has an override is being brought into
-line; until then, GitHub shows the repository's file instead of the
-organisation's. Only this repository, which holds the defaults, has them
-(recorded in the [repository policy](#repository-policy)). The policy covers
-the files above, not the discussion forms, which GitHub doesn't inherit.
+No repository of the organisation may override these files, and no repository
+but this one is excepted: the organisation's policies bind every repository,
+whoever maintains it. A repository that still has an override is being brought
+into line; until then, GitHub shows the repository's file instead of the
+organisation's. This repository holds the defaults, so the [repository
+policy](#repository-policy) excepts it, with an expiry date like every
+exception. The policy covers the files above, not the discussion forms, which
+GitHub doesn't inherit.
 
 - **Why:** GitHub uses a repository's own file instead of the default, in
   the root, in `docs/` or in `.github/`, and in any letter case. One

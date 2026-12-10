@@ -42,10 +42,6 @@ repos:
         reason: This repository provides the organisation's default contributing guide
         decision: README.md "No overrides"
         expires: 2027-06-01
-      - item: environments.release
-        reason: The leads team approves releases of the shared actions, not one maintainer
-        decision: RELEASING.md "Repository settings"
-        expires: 2027-06-01
       - item: settings.discussions
         reason: This repository is the source of the organisation's discussion board
         decision: README.md "Community health files"
