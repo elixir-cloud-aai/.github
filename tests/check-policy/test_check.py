@@ -382,6 +382,92 @@ class CheckTest(unittest.TestCase):
         self.assertIn("paths-from needs clone", err)
         self.assertEqual(engine.calls, [])
 
+    def test_mixed_not_checked(self) -> None:
+        """A higher tier plus another reason, or no reason at all, fails."""
+        for details in (["needs tier admin", "HTTP 502"], []):
+            with self.subTest(details=details):
+                engine = Engine(output([result("a.b", "not-checked", details)]), status=3)
+                status, _, err = self.run_check(engine)
+                self.assertEqual(status, 1)
+                self.assertIn("::error title=a.b::", err)
+
+    def test_higher_tier_public_and_private_only(self) -> None:
+        """Tier `public` counts as higher; a notice of only private items names none."""
+        engine = Engine(
+            output([result("a.b", "not-checked", ["needs tier public"], visibility="private")]),
+            status=3,
+        )
+        status, _, err = self.run_check(engine, TIER="files", CLONE=".")
+        self.assertEqual(status, 0)
+        self.assertIn("1 item needs a higher tier", err)
+        self.assertIn(": - and 1 private item", err)
+
+    def test_private_excepted_hidden(self) -> None:
+        """A private exception appears neither in a notice nor in the summary."""
+        exception = {"reason": "secret reason", "expires": "2027-01-01"}
+        engine = Engine(
+            output([result("p.q", "excepted", ["x"], visibility="private", exception=exception)])
+        )
+        status, _, err = self.run_check(engine)
+        self.assertEqual(status, 0)
+        self.assertNotIn("p.q", err)
+        self.assertNotIn("secret reason", err)
+        summary = self.summary.read_text(encoding="utf-8")
+        self.assertNotIn("p.q", summary)
+        self.assertIn("No public items in scope.", summary)
+
+    def test_summary_verdict(self) -> None:
+        """The summary says whether the check passed or failed."""
+        self.run_check(Engine(output([result("a.b", "ok")])))
+        self.assertIn("## Repository policy: r (passed)", self.summary.read_text(encoding="utf-8"))
+        self.summary.unlink()
+        self.run_check(Engine(output([result("a.b", "gap", ["x"])]), status=1))
+        self.assertIn("## Repository policy: r (failed)", self.summary.read_text(encoding="utf-8"))
+
+    def test_unknown_status(self) -> None:
+        """A status the script doesn't know fails, hidden if private."""
+        engine = Engine(
+            output([result("a.b", "error", ["x"]), result("p.q", "error", visibility="private")])
+        )
+        status, _, err = self.run_check(engine)
+        self.assertEqual(status, 1)
+        self.assertIn("::error title=a.b::Title of a.b: unknown status error: x", err)
+        self.assertNotIn("p.q", err)
+        self.assertIn("1 private item failed", err)
+
+    def test_exit_status_disagrees(self) -> None:
+        """Gaps by exit status that the results don't show fail the check."""
+        status, _, err = self.run_check(Engine(output([result("a.b", "ok")]), status=1))
+        self.assertEqual(status, 1)
+        self.assertIn("The engine reported gaps (exit status 1)", err)
+
+    def test_files_tier_needs_clone(self) -> None:
+        """Tier `files` without a clone is refused."""
+        engine = Engine(output([]))
+        status, _, err = self.run_check(engine, TIER="files")
+        self.assertEqual(status, 1)
+        self.assertIn("tier files needs clone", err)
+        self.assertEqual(engine.calls, [])
+
+    def test_failed_output(self) -> None:
+        """The outputs list the failing public items and count the private ones."""
+        github_output = self.dir / "output"
+        engine = Engine(
+            output(
+                [
+                    result("a.b", "gap", ["x"]),
+                    result("c.d", "not-checked", ["HTTP 502"]),
+                    result("p.q", "gap", visibility="private"),
+                    result("e.f", "ok"),
+                ]
+            ),
+            status=1,
+        )
+        self.run_check(engine, GITHUB_OUTPUT=str(github_output))
+        self.assertEqual(
+            github_output.read_text(encoding="utf-8"), "failed=a.b c.d\nfailed-private=1\n"
+        )
+
     def test_real_process(self) -> None:
         """The default runner starts the engine as a process."""
         fake = self.dir / "repo-policy"

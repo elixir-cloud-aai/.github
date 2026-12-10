@@ -5,17 +5,19 @@ Runs the repo-policy engine (installed by the action's first step) for one
 repository, at one gate and tier, and turns its results into annotations
 and a step summary (see this action's README). The check fails on:
 
-1. gaps and expired exceptions;
+1. gaps, expired exceptions, and statuses the script doesn't know;
 2. items that weren't checked for any reason other than the run's tier
    (e.g., a failed API call); items that need a higher tier than the run
    has (e.g., `admin` in a run with `GITHUB_TOKEN`) are listed in a notice
-   instead, as the organisation's sweep checks them;
+   instead, as they are left to the organisation's sweep;
 3. an invalid spec or invalid arguments, or output the script can't read.
 
 Private items (`visibility: private`) never appear by name or with details,
 because the logs and summaries of public repositories are public: failing
 ones are only counted. The engine's full results go to a file in
-`RUNNER_TEMP`, which is removed afterwards.
+`RUNNER_TEMP`, which is removed afterwards. The outputs `failed` (the IDs
+of the failing public items) and `failed-private` (the number of failing
+private items) go to `GITHUB_OUTPUT`.
 
 The settings are read from the environment (see `Settings`). Needs Python
 3.10 or later; only the standard library is used.
@@ -39,6 +41,8 @@ GATES = ("release", "align", "all")
 TIERS = ("files", "public", "admin")
 REPO = re.compile(r"[A-Za-z0-9_.-]+", re.ASCII)
 FAILING = ("gap", "exception-expired")
+# Statuses that pass; any other status fails, also one a newer engine adds
+PASSING = ("ok", "n/a", "excepted")
 # Why the engine didn't check an item that needs a higher tier than the run
 HIGHER_TIER = re.compile(r"needs tier (public|admin)")
 
@@ -66,6 +70,7 @@ class Settings:
             against it (`PATHS_FROM`); empty for all items.
         temp: Directory for the results file (`RUNNER_TEMP`).
         summary: The step summary file (`GITHUB_STEP_SUMMARY`), or empty.
+        output: The step's outputs file (`GITHUB_OUTPUT`), or empty.
     """
 
     engine: str
@@ -77,6 +82,7 @@ class Settings:
     paths_from: str
     temp: str
     summary: str
+    output: str = ""
 
     @classmethod
     def from_env(cls, env: dict[str, str]) -> Settings:
@@ -105,6 +111,7 @@ class Settings:
             paths_from=env.get("PATHS_FROM", "").strip(),
             temp=env.get("RUNNER_TEMP", "").strip() or tempfile.gettempdir(),
             summary=env.get("GITHUB_STEP_SUMMARY", "").strip(),
+            output=env.get("GITHUB_OUTPUT", "").strip(),
         )
         if not REPO.fullmatch(settings.repo):
             raise CheckError(
@@ -116,6 +123,8 @@ class Settings:
             raise CheckError(f"Invalid tier '{settings.tier}': expected one of {', '.join(TIERS)}")
         if settings.paths_from and not settings.clone:
             raise CheckError("paths-from needs clone")
+        if settings.tier == "files" and not settings.clone:
+            raise CheckError("tier files needs clone")
         return settings
 
     def command(self, out: str) -> list[str]:
@@ -240,19 +249,35 @@ def _cell(text: str) -> str:
     return text.replace("|", "\\|").replace("\r", " ").replace("\n", " ")
 
 
-def evaluate(data: dict[str, Any]) -> tuple[list[str], list[str], bool]:
+@dataclass
+class Outcome:
+    """What the results mean for the check.
+
+    Attributes:
+        lines: The annotations.
+        rows: The summary rows (public items only).
+        failed: The IDs of the failing public items.
+        hidden: The number of failing private items.
+    """
+
+    lines: list[str]
+    rows: list[str]
+    failed: list[str]
+    hidden: int
+
+
+def evaluate(data: dict[str, Any]) -> Outcome:
     """Turn the engine's results into annotations and summary rows.
 
     Args:
         data: The results document.
 
     Returns:
-        The annotations, the summary rows (public items only), and whether
-        the check failed.
+        The outcome.
     """
     lines: list[str] = []
     rows: list[str] = []
-    failed = False
+    failed: list[str] = []
     hidden = 0
     higher: list[str] = []
     higher_hidden = 0
@@ -268,12 +293,17 @@ def evaluate(data: dict[str, Any]) -> tuple[list[str], list[str], bool]:
             else:
                 higher_hidden += 1
             status = "higher tier"
-        elif status in FAILING or status == "not-checked":
-            failed = True
+        elif status not in PASSING:
             if not public:
                 hidden += 1
                 continue
-            prefix = "not checked: " if status == "not-checked" else ""
+            failed.append(item)
+            if status == "not-checked":
+                prefix = "not checked: "
+            elif status in FAILING:
+                prefix = ""
+            else:
+                prefix = f"unknown status {status}: "
             lines.append(annotation("error", f"{title}: {prefix}{'; '.join(details)}", item))
         elif status == "excepted" and public:
             exception = entry.get("exception") or {}
@@ -299,11 +329,12 @@ def evaluate(data: dict[str, Any]) -> tuple[list[str], list[str], bool]:
         count = len(higher) + higher_hidden
         names = ", ".join(higher)
         private = f" and {_plural(higher_hidden, 'private item')}" if higher_hidden else ""
+        verb = "needs" if count == 1 else "need"
         lines.append(
             annotation(
                 "notice",
-                f"{_plural(count, 'item')} need a higher tier than this run's; the "
-                f"organisation's sweep checks them: {names or '-'}{private}",
+                f"{_plural(count, 'item')} {verb} a higher tier than this run's, left to "
+                f"the organisation's sweep: {names or '-'}{private}",
             )
         )
     for entry in data.get("expiring") or []:
@@ -317,7 +348,7 @@ def evaluate(data: dict[str, Any]) -> tuple[list[str], list[str], bool]:
                 str(entry.get("item")),
             )
         )
-    return lines, rows, failed
+    return Outcome(lines, rows, failed, hidden)
 
 
 def _summary(settings: Settings, rows: list[str], failed: bool) -> str:
@@ -379,12 +410,22 @@ def main(env: dict[str, str] | None = None, run: Runner = _run) -> int:
         return 1
     finally:
         out.unlink(missing_ok=True)
-    lines, rows, failed = evaluate(data)
+    outcome = evaluate(data)
+    lines = list(outcome.lines)
+    failed = bool(outcome.failed or outcome.hidden)
+    # The exit status and the results must agree, e.g., after an engine
+    # update that reports a failure in a way this script doesn't read
+    if status == 1 and not failed:
+        lines.append(annotation("error", "The engine reported gaps (exit status 1)"))
+        failed = True
     for line in lines:
         print(line, file=sys.stderr)
     if settings.summary:
         with open(settings.summary, "a", encoding="utf-8") as file:
-            file.write(_summary(settings, rows, failed))
+            file.write(_summary(settings, outcome.rows, failed))
+    if settings.output:
+        with open(settings.output, "a", encoding="utf-8") as file:
+            file.write(f"failed={' '.join(outcome.failed)}\nfailed-private={outcome.hidden}\n")
     return 1 if failed else 0
 
 

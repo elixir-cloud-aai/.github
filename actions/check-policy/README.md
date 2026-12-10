@@ -7,14 +7,16 @@ the repo-policy engine of
 action installs pinned to a commit (`engine-ref`). It fails on:
 
 - **gaps:** items that apply to the repository (by its lifecycle status and
-  kinds in the spec) and aren't met, and exceptions that have expired;
+  kinds in the spec) and aren't met, exceptions that have expired, and
+  results with a status the action doesn't know;
 - **items not checked** for any reason but the run's tier, e.g., a failed
   API call: an unchecked item never passes;
 - an invalid spec or invalid inputs.
 
 Items that need a higher tier than the run has (e.g., `admin` items in a
-run with `GITHUB_TOKEN`) don't fail: a notice lists them, as the
-organisation's sweep checks them with an admin-level credential. A
+run with `GITHUB_TOKEN`) don't fail: a notice lists them, as they are left
+to the organisation's sweep, which reads them with an admin-level
+credential (planned; until it runs, they are checked by hand). A
 repository that the spec doesn't list fails with `lifecycle.classify`
 until it gets an entry.
 
@@ -23,8 +25,9 @@ title and what is wrong; exceptions are notices, and exceptions and
 confirmations that expire within 30 days are warnings. The step summary
 has a table of the public items. Private items (environments, secrets,
 security settings) are only counted, never named, because the logs of
-public repositories are public; their details are in the sweep's private
-report.
+public repositories are public; their details will be in the sweep's
+private report. The outputs `failed` and `failed-private` list the failing
+public items and count the private ones.
 
 ## Usage
 
@@ -33,16 +36,24 @@ Pin the commit and version of a
 repository; Dependabot (`github-actions` ecosystem) in the calling
 repository bumps the pin to new releases (see
 [RELEASING.md](../../RELEASING.md)). The spec is read from `main` of this
-repository at run time, so policy changes need no new pin. The action runs
-on GitHub-hosted Linux runners: it needs Python 3.12 or later as `python3`
-(as on `ubuntu-latest`), `git` and `gh`.
+repository at run time, so policy changes reach every repository without a
+new pin, as long as the engine of each pinned release can read the spec
+(see [Changing the policy](../../policy/README.md#changing-the-policy)).
+The action runs on GitHub-hosted Linux runners: it sets up Python 3.13 for
+the engine with `actions/setup-python`, without changing the job's
+`python3` (which runs the action's script and needs 3.10 or later), and
+needs `git` and `gh`. The engine's dependencies are installed by hash from
+[`engine.lock`](engine.lock).
 
 ### Release gate
 
 In the `prepare` job of the release workflow, before anything is built,
 check the release-blocking items at the tagged commit. The checkout makes
 the file checks read the tagged commit instead of the default branch; the
-engine only reads its files, it runs nothing of it:
+engine only reads its files, it runs nothing of it. Secrets and variables
+can't be listed with `GITHUB_TOKEN`, so check the presence of those the
+release uses by expression, which sees exactly what the release will see
+(e.g., the Docker Hub credentials of image releases):
 
 ```yaml
 jobs:
@@ -60,6 +71,16 @@ jobs:
         uses: elixir-cloud-aai/.github/actions/check-policy@<commit SHA> # vX.Y.Z
         with:
           clone: .
+      - name: Check release credentials
+        env:
+          HAS_LOGIN: ${{ secrets.DOCKERHUB_LOGIN != '' }}
+          HAS_TOKEN: ${{ secrets.DOCKERHUB_TOKEN != '' }}
+          HAS_ORG: ${{ vars.DOCKERHUB_ORG != '' }}
+        run: |
+          if [[ "${HAS_LOGIN}${HAS_TOKEN}${HAS_ORG}" != truetruetrue ]]; then
+            echo "::error::Docker Hub secrets or variable missing"
+            exit 1
+          fi
 ```
 
 ### Pull requests
@@ -117,8 +138,9 @@ see [gate](../gate/README.md)).
   Needs `clone`, with the base's history (`fetch-depth: 0`). Default is
   every item.
 - `engine-ref`: the commit SHA of uniqueg/lloping-llama whose engine is
-  installed. Dependabot doesn't bump it: a release of this repository
-  moves it, after the new engine was tried in this repository's CI.
+  installed. Dependabot doesn't bump it, nor [`engine.lock`](engine.lock):
+  both move together, by pull request, once the new engine passed this
+  repository's CI (see [RELEASING.md](../../RELEASING.md)).
 - `token`: the token for the GitHub API; default is the job's
   `GITHUB_TOKEN`, which needs `contents: read` (and `issues: read` for
   `issues.labelled` at gate `align`).
@@ -127,6 +149,9 @@ see [gate](../gate/README.md)).
 
 - `engine`: the path of the installed `repo-policy` executable, for
   further commands in later steps of the job (e.g., `repo-policy validate`).
+- `failed`: the IDs of the public items that failed, separated by spaces;
+  empty if none.
+- `failed-private`: the number of private items that failed.
 
 ## Tests
 
@@ -136,9 +161,11 @@ library only. CI tests it on two levels:
 - the script's unit tests in
   [`tests/check-policy/`](../../tests/check-policy/) (`unittest`, against a
   stand-in for the engine): the engine's command line, which results fail
-  the check, the notices for higher tiers, exceptions and expiring
-  entries, and that private items never reach annotations or the summary;
+  the check (also unknown statuses, and an exit status the results don't
+  explain), the notices for higher tiers, exceptions and expiring entries,
+  the outputs, and that private items never reach annotations, outputs or
+  the summary;
 - the action itself, in the `policy` job: on this repository's files with
   the spec of the commit (passes), and on a spec with a gap
   ([`tests/check-policy/fixtures/gap.yaml`](../../tests/check-policy/fixtures/gap.yaml);
-  fails).
+  fails on exactly that gap).
