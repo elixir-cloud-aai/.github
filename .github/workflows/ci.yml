@@ -1,10 +1,11 @@
 ---
 # Everything that must pass on pull requests and pushes to `main`: lint the
 # Markdown, YAML (issue forms, workflows, the Dependabot configuration and
-# the composite actions in `actions/`) and the workflows (actionlint), and
-# test the composite actions (each action adds its tests to the `test` job)
-# and the release scripts. The `Release` workflow (`release.yml`) requires a
-# passed run for the push of the commit of a release tag to `main`.
+# the composite actions in `actions/`) and the workflows (actionlint), test
+# the composite actions (each action adds its tests to the `test` job) and
+# the release scripts, and validate the repository policy (`policy` job).
+# The `Release` workflow (`release.yml`) requires a passed run for the push
+# of the commit of a release tag to `main`.
 # The gate `passed` ("CI passed") is the only required check. No `paths:`
 # filters, so that the gate always reports; skip jobs with `if:` instead (and
 # allow the skip in the gate)
@@ -278,6 +279,11 @@ jobs:
             echo "::error::Expected outputs '${expected}', got '${OUTPUTS}'"
             exit 1
           fi
+      # check-policy: the script (the engine's command line, which results
+      # fail, private items kept out of logs), against a stand-in for the
+      # engine; the action itself runs in the `policy` job
+      - name: Test check-policy script
+        run: bash tests/check-policy/test.sh
       # scan-image: the pip check (`check-pip.sh`), on made-up reports and
       # on reports cut down from real Trivy scans
       - name: Test scan-image pip check
@@ -367,24 +373,83 @@ jobs:
           jq -e '[.Results[]?.Packages[]? | select(.Name == "pip")] | length > 0' \
             trivy-packages.json
 
+  # The repository policy (`policy/`): the action check-policy on this
+  # repository's files with the spec of this commit (which also installs the
+  # engine), the action on a spec with a gap, the spec's validation and, on
+  # pull requests, what the change requires of which repository (public
+  # items only, with the gaps they have now)
+  policy:
+    name: Policy
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # status-diff reads the spec at the base of a pull request
+          fetch-depth: 0
+      - name: Check this repository's files
+        id: self
+        uses: ./actions/check-policy
+        with:
+          repo: .github
+          spec: policy/repo-policy.yaml
+          gate: align
+          tier: files
+          clone: .
+      - name: Validate the spec
+        if: ${{ !cancelled() && steps.self.outputs.engine != '' }}
+        env:
+          ENGINE: ${{ steps.self.outputs.engine }}
+        run: '"${ENGINE}" validate --spec policy/repo-policy.yaml'
+      # Fails only on its gap, as every other item of the spec is met
+      - name: Check a spec with a gap
+        id: gap
+        continue-on-error: true
+        uses: ./actions/check-policy
+        with:
+          repo: .github
+          spec: tests/check-policy/fixtures/gap.yaml
+          gate: align
+          tier: files
+          clone: .
+      # Failed because of the gap, not before the check
+      - name: Expect the spec with a gap to fail
+        env:
+          OUTCOME: ${{ steps.gap.outcome }}
+          FAILED: ${{ steps.gap.outputs.failed }}
+        run: |
+          if [[ "${OUTCOME}" != failure || "${FAILED}" != test.gap ]]; then
+            echo "::error::Expected the check to fail on test.gap, got ${OUTCOME} (${FAILED})"
+            exit 1
+          fi
+      # Informs the pull request; fails only on an invalid spec or base
+      - name: Show what the change requires
+        if: github.event_name == 'pull_request'
+        env:
+          ENGINE: ${{ steps.self.outputs.engine }}
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          "${ENGINE}" status-diff --spec policy/repo-policy.yaml --base "${BASE}" --gaps \
+            --out "${RUNNER_TEMP}/status-diff.md"
+          cat "${RUNNER_TEMP}/status-diff.md" >> "${GITHUB_STEP_SUMMARY}"
+
   passed:
     name: CI passed
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # Not `!cancelled()`: see "Cancelled runs" in actions/gate/README.md
     if: always()
-    needs: [lint, test]
+    needs: [lint, test, policy]
     permissions: {}
     steps:
+      # The released action, as in the other repositories (the `test` job
+      # tests the action of this commit)
       - name: Check results of all jobs
-        env:
-          NEEDS: ${{ toJSON(needs) }}
-        run: |
-          failed="$(jq -r '
-            to_entries[]
-            | select(.value.result != "success")
-            | "\(.key): \(.value.result)"' <<< "${NEEDS}")"
-          if [[ -n "${failed}" ]]; then
-            echo "::error::Jobs did not pass: ${failed//$'\n'/, }"
-            exit 1
-          fi
+        uses: elixir-cloud-aai/.github/actions/gate@dcd7fa1486ed33b3d7f680d00510de71bfbfb82e # v1.3.0
+        with:
+          needs: ${{ toJSON(needs) }}

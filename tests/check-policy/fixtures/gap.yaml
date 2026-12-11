@@ -1,0 +1,17 @@
+# A spec with one gap in this repository (a file that doesn't exist), for
+# the test of the check-policy action in CI
+version: 1
+org: elixir-cloud-aai
+lifecycle: [prototype]
+kinds: []
+repos:
+  .github: {status: prototype}
+items:
+  - id: test.gap
+    title: A file that doesn't exist
+    applies: {status: prototype}
+    tier: files
+    check: {type: file, path: tests/check-policy/fixtures/missing.txt}
+    fix: {class: maintainer}
+    release_blocking: false
+    visibility: public

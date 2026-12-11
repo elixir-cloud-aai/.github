@@ -33,12 +33,14 @@ files][gh-health-files]):
 
 ### No overrides
 
-No repository of the organisation may override these files, and there are
-no exceptions: the organisation's policies bind every repository, whoever
-maintains it. A repository that still has an override is being brought into
-line; until then, GitHub shows the repository's file instead of the
-organisation's. The policy covers the files above, not the discussion forms,
-which GitHub doesn't inherit.
+No repository of the organisation may override these files, and no repository
+but this one is excepted: the organisation's policies bind every repository,
+whoever maintains it. A repository that still has an override is being brought
+into line; until then, GitHub shows the repository's file instead of the
+organisation's. This repository holds the defaults, so the [repository
+policy](#repository-policy) excepts it, with an expiry date like every
+exception. The policy covers the files above, not the discussion forms, which
+GitHub doesn't inherit.
 
 - **Why:** GitHub uses a repository's own file instead of the default, in
   the root, in `docs/` or in `.github/`, and in any letter case. One
@@ -103,6 +105,19 @@ issues and pull requests keep it; GitHub's default labels (`bug`,
 `python`, and so on) aren't used: configure Dependabot with
 `labels: ["type: dependencies"]`.
 
+## Repository policy
+
+[`policy/repo-policy.yaml`](policy/repo-policy.yaml) is the organisation's
+repository policy: what every repository must meet, by lifecycle status
+(`prototype`, `testbed`, `production`) and by what it builds, from settings,
+rulesets and environments to workflows, community files, labels, Dependabot
+and citation metadata. A program checks it, read-only: the
+[`check-policy`](actions/check-policy/README.md) action in release workflows
+and on pull requests and, once it is set up, the organisation's scheduled
+sweep. Exceptions are only possible there, with a reason and an expiry date.
+See [`policy/README.md`](policy/README.md) for the format and how to change
+it.
+
 ## Shared actions
 
 Composite actions, in `actions/<name>/`, that the other repositories share
@@ -111,6 +126,8 @@ and pin to the commit of a release:
 - [`check-release`](actions/check-release/README.md): checks the tag and
   the commit of a release (signed tag, release branch, CI passed, versions
   in `CITATION.cff` and the package) before anything is built.
+- [`check-policy`](actions/check-policy/README.md): checks a repository
+  against the organisation's [repository policy](#repository-policy).
 - [`gate`](actions/gate/README.md): checks the results of the jobs a CI gate
   needs.
 - [`pr-title`](actions/pr-title/README.md): checks pull request titles.
@@ -133,10 +150,13 @@ hooks of `.pre-commit-config.yaml`: YAML syntax and GitHub's schemas (issue
 forms, workflows, actions, Dependabot), Markdown style (markdownlint),
 secrets (gitleaks), shell scripts (shellcheck) and the workflows
 (actionlint). Its `test` job runs the tests of the composite actions
-(`tests/<action>/test.sh`; those of `publish-release` and `check-release`
-use Python's `unittest`, as their scripts use the standard library only),
-the actions themselves and the tests of the release scripts
-(`tests/release/test.sh`). Run them locally before you push:
+(`tests/<action>/test.sh`; those of `publish-release`, `check-release` and
+`check-policy` use Python's `unittest`, as their scripts use the standard
+library only), the actions themselves and the tests of the release scripts
+(`tests/release/test.sh`). Its `policy` job validates the repository
+policy, runs `check-policy` on this repository and, on pull requests, shows
+what a change of the policy requires (see
+[`policy/README.md`](policy/README.md)). Run them locally before you push:
 
 ```sh
 pre-commit install
@@ -148,6 +168,7 @@ bash tests/gate/test.sh
 bash tests/labels/test.sh
 bash tests/publish-release/test.sh
 bash tests/check-release/test.sh
+bash tests/check-policy/test.sh
 bash tests/scan-image/test.sh
 bash tests/release/test.sh
 ```
