@@ -570,7 +570,7 @@ items:
     visibility: public
 
   - id: codeowners.file
-    title: A CODEOWNERS file
+    title: A CODEOWNERS file in .github/ (the organisation's place for it)
     applies: {status: production}
     tier: files
     paths: [".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"]

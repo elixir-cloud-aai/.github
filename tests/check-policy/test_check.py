@@ -479,7 +479,7 @@ class CheckTest(unittest.TestCase):
                 [
                     result("a.b", "gap", ["x"]),
                     result("c.d", "not-checked", ["HTTP 502"]),
-                    result("p.q", "gap", visibility="private"),
+                    result("p.q", "gap", ["secret detail"], visibility="private"),
                     result("e.f", "ok"),
                 ]
             ),

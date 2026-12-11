@@ -62,6 +62,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      # check-policy: read the repository's environments
+      actions: read
     steps:
       - name: Check out repository
         uses: actions/checkout@<commit SHA> # vX.Y.Z
@@ -142,8 +144,9 @@ see [gate](../gate/README.md)).
   both move together, by pull request, once the new engine passed this
   repository's CI (see [RELEASING.md](../../RELEASING.md)).
 - `token`: the token for the GitHub API; default is the job's
-  `GITHUB_TOKEN`, which needs `contents: read` (and `issues: read` for
-  `issues.labelled` at gate `align`).
+  `GITHUB_TOKEN`, which needs `contents: read`, `actions: read` for
+  `environments.release` at tier `public` or higher, and `issues: read`
+  for `issues.labelled` at gate `align`.
 
 ## Outputs
 
