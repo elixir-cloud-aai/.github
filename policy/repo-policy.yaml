@@ -46,6 +46,12 @@ repos:
         reason: This repository is the source of the organisation's discussion board
         decision: README.md "Community health files"
         expires: 2027-06-01
+  brand:
+    status: production
+    # Brand kit: SVG masters, build scripts (not a package), fonts and the
+    # final files in dist/; releases through release.yml, which attaches the
+    # committed files of the tagged commit, so no kinds
+    kinds: []
   cloud-components:
     status: production
     kinds: [npm]
