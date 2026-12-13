@@ -21,13 +21,14 @@ org: elixir-cloud-aai
 lifecycle: [prototype, testbed, production]
 
 # What a repository builds, orthogonal to the status:
-# python      Python code with `pyproject.toml` (docs on Read the Docs)
-# pypi        Python packages published to PyPI
-# npm         packages published to npm
-# image       container images published to Docker Hub
-# helm-chart  Helm charts published to GHCR
-# actions     the organisation's shared actions (this repository)
-# release-assets  files attached to GitHub releases by the release workflow (e.g. PDFs, ZIPs)
+# python          Python code with `pyproject.toml` (docs on Read the Docs)
+# pypi            Python packages published to PyPI
+# npm             packages published to npm
+# image           container images published to Docker Hub
+# helm-chart      Helm charts published to GHCR
+# actions         the organisation's shared actions (this repository)
+# release-assets  files attached to GitHub releases by the release workflow
+#                 (for example PDFs and ZIPs)
 kinds: [python, pypi, npm, image, helm-chart, actions, release-assets]
 
 repos:
@@ -49,9 +50,10 @@ repos:
         expires: 2027-06-01
   brand:
     status: production
-    # Brand kit: SVG masters, build scripts (not a package), fonts and the
-    # final files in dist/; release.yml attaches the brand files (PDFs and
-    # more) to each release
+    # Brand kit: SVG masters, build scripts, fonts and the final files in
+    # dist/; release.yml attaches the brand files (PDFs and more) to each
+    # release. Not `python`: its pyproject.toml only pins the build tools,
+    # it has no Python docs to build on Read the Docs.
     kinds: [release-assets]
   cloud-components:
     status: production
