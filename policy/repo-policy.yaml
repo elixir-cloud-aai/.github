@@ -27,7 +27,7 @@ lifecycle: [prototype, testbed, production]
 # image       container images published to Docker Hub
 # helm-chart  Helm charts published to GHCR
 # actions     the organisation's shared actions (this repository)
-# release-assets  files attached to GitHub releases from the tagged commit (e.g. PDFs, ZIPs)
+# release-assets  files attached to GitHub releases by the release workflow (e.g. PDFs, ZIPs)
 kinds: [python, pypi, npm, image, helm-chart, actions, release-assets]
 
 repos:
@@ -50,8 +50,8 @@ repos:
   brand:
     status: production
     # Brand kit: SVG masters, build scripts (not a package), fonts and the
-    # final files in dist/; release.yml attaches the committed files of the
-    # tagged commit to each release
+    # final files in dist/; release.yml attaches the brand files (PDFs and
+    # more) to each release
     kinds: [release-assets]
   cloud-components:
     status: production
