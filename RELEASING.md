@@ -79,6 +79,18 @@ published, but the tag stays: fix the cause in a pull request and release
 the next version. A re-run of a run whose release exists changes nothing;
 edit the notes by hand if they need more context.
 
+## Engine of check-policy
+
+`check-policy` installs the repo-policy engine of uniqueg/lloping-llama at
+a commit (`engine-ref` in `actions/check-policy/action.yml`) with its
+dependencies from `actions/check-policy/engine.lock`. Dependabot bumps
+neither: update both in one pull request (the command is in the header of
+`engine.lock`) when the policy needs a newer engine or a dependency needs
+a security fix, and let CI validate the spec with it. Before a release,
+check that `engine-ref` is still the intended commit. Callers get the new
+engine with the next release, so the spec must not use its new features
+before then (see `policy/README.md`, "Changing the policy").
+
 ## Repository settings
 
 The maintainer keeps these settings, which the workflow relies on:

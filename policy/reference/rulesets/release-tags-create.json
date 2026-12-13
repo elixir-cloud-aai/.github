@@ -1,0 +1,8 @@
+{
+  "name": "release tags: create",
+  "target": "tag",
+  "enforcement": "active",
+  "rules": [
+    {"type": "creation"}
+  ]
+}

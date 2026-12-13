@@ -1,0 +1,720 @@
+# Repository policy of the elixir-cloud-aai organisation: what every
+# repository must meet, depending on its lifecycle status and on what it
+# builds. Machine-readable and checked by the repo-policy engine
+# (uniqueg/lloping-llama, `policy/`), read-only: by the org sweep, by the
+# `check-policy` action in release workflows and on pull requests, and by
+# reviewers. See `policy/README.md` for the format, how to change it and how
+# the checks run.
+#
+# Public by design: names only (logins, secret and variable names), never
+# values. Exceptions sit on the repository entry, last at most 6 months, and
+# need a decision ID for release-blocking items; no other place (prose,
+# issues) can except a repository.
+version: 1
+org: elixir-cloud-aai
+
+# Cumulative: an item for `testbed` also applies to `production`. The engine
+# adds `dormant` (security items only, plus a "revive?" check) and
+# `archived` (only GitHub's archived flag). Archived repositories need no
+# entry; repositories of the organisation that the spec lacks are reported
+# as "classify" findings until they get one.
+lifecycle: [prototype, testbed, production]
+
+# What a repository builds, orthogonal to the status:
+# python      Python code with `pyproject.toml` (docs on Read the Docs)
+# pypi        Python packages published to PyPI
+# npm         packages published to npm
+# image       container images published to Docker Hub
+# helm-chart  Helm charts published to GHCR
+# actions     the organisation's shared actions (this repository)
+kinds: [python, pypi, npm, image, helm-chart, actions]
+
+repos:
+  .github:
+    status: production
+    kinds: [actions]
+    exceptions:
+      - item: community.no-overrides
+        reason: This repository provides the organisation's default community health files
+        decision: README.md "No overrides"
+        expires: 2027-06-01
+      - item: community.no-contributing
+        reason: This repository provides the organisation's default contributing guide
+        decision: README.md "No overrides"
+        expires: 2027-06-01
+      - item: settings.discussions
+        reason: This repository is the source of the organisation's discussion board
+        decision: README.md "Community health files"
+        expires: 2027-06-01
+  cloud-components:
+    status: production
+    kinds: [npm]
+  cloud-registry:
+    status: production
+    kinds: [python, image, helm-chart]
+  cloud-registry-ui:
+    status: production
+    kinds: [image]
+  drs-filer:
+    status: production
+    kinds: [python, image, helm-chart]
+  foca:
+    status: production
+    kinds: [python, pypi, image, helm-chart]
+  foca-plugins:
+    status: production
+    kinds: [python, pypi, image]
+  krini:
+    status: production
+    kinds: [image, helm-chart]
+  nvflare-wes-testbed:
+    status: testbed
+    kinds: [python, helm-chart]
+  protes:
+    status: production
+    kinds: [python, image, helm-chart]
+  prowes:
+    status: production
+    kinds: [python, image, helm-chart]
+  Pubgrade:
+    status: production
+    kinds: [python, image, helm-chart]
+  Pubgrade-Sidecar:
+    status: production
+    kinds: [python, image, helm-chart]
+  tes-authz:
+    status: production
+    kinds: [python, image]
+  TESK:
+    status: production
+    kinds: [python, helm-chart]
+  tesk-api:
+    status: production
+    kinds: [image]
+  tesk-core:
+    status: production
+    kinds: [python, image]
+  trs-filer:
+    status: production
+    kinds: [python, image, helm-chart]
+
+items:
+  # --- prototype: every repository -------------------------------------
+
+  - id: community.profile
+    title: GitHub's community profile shows a licence, a README and a description
+    applies: {status: prototype}
+    tier: public
+    check: {type: community_profile, require: [license, readme, description]}
+    fix: {class: maintainer, note: add the missing file or the repository description}
+    release_blocking: false
+    visibility: public
+
+  - id: community.no-overrides
+    title: No own code of conduct, contributing guide, security policy, support, governance or templates
+    why: README.md "No overrides" of elixir-cloud-aai/.github
+    applies: {status: prototype}
+    tier: files
+    paths:
+      - "[Cc][Oo][Dd][Ee]_[Oo][Ff]_[Cc][Oo][Nn][Dd][Uu][Cc][Tt]*"
+      - "[Cc][Oo][Nn][Tt][Rr][Ii][Bb][Uu][Tt][Ii][Nn][Gg]*"
+      - "[Ss][Ee][Cc][Uu][Rr][Ii][Tt][Yy]*"
+      - "[Ss][Uu][Pp][Pp][Oo][Rr][Tt]*"
+      - "[Gg][Oo][Vv][Ee][Rr][Nn][Aa][Nn][Cc][Ee]*"
+      - "[Pp][Uu][Ll][Ll]_[Rr][Ee][Qq][Uu][Ee][Ss][Tt]_[Tt][Ee][Mm][Pp][Ll][Aa][Tt][Ee]*"
+      - "docs/*"
+      - ".github/*"
+      - ".github/ISSUE_TEMPLATE/**"
+      - "docs/ISSUE_TEMPLATE/**"
+      - "ISSUE_TEMPLATE/**"
+    check:
+      type: file
+      # Not CONTRIBUTING: the engine also matches the folder
+      # docs/contributing/, where repositories keep their own guides as the
+      # README allows (see community.no-contributing)
+      absent_github_match:
+        - CODE_OF_CONDUCT
+        - SECURITY
+        - SUPPORT
+        - GOVERNANCE
+        - ISSUE_TEMPLATE
+        - PULL_REQUEST_TEMPLATE
+    fix: {class: agent-pr, lane: light}
+    release_blocking: false
+    visibility: public
+
+  - id: community.no-contributing
+    title: No own contributing guide in the root (repository specifics go to docs/contributing/)
+    why: README.md "No overrides" of elixir-cloud-aai/.github
+    applies: {status: prototype}
+    tier: files
+    paths: ["[Cc][Oo][Nn][Tt][Rr][Ii][Bb][Uu][Tt][Ii][Nn][Gg]*"]
+    check: {type: file, path: CONTRIBUTING.md, exists: false}
+    fix: {class: agent-pr, lane: light}
+    release_blocking: false
+    visibility: public
+
+  - id: labels.set
+    title: The organisation's labels, listed in labels/labels.yml, and no others
+    why: README.md "Labels" of elixir-cloud-aai/.github
+    applies: {status: prototype}
+    tier: public
+    check:
+      type: labels
+      source: {repo: elixir-cloud-aai/.github, path: labels/labels.yml, ref: main}
+      sets: [labels, temporary]
+      require_listed: true
+      forbid_strays: true
+    fix:
+      class: owner-command
+      command: labels/sync.sh {repo_name}
+      note: >-
+        add the repository to `repositories` of labels/labels.yml by pull request
+        first; move issues off stray labels, then delete them
+    release_blocking: false
+    visibility: public
+
+  - id: issues.labelled
+    title: Every open issue has a type, priority, workload and status label
+    applies: {status: prototype}
+    tier: public
+    check:
+      type: issue_labels
+      required_prefixes: ["type:", "priority:", "workload:", "status:"]
+    fix: {class: maintainer, note: label the issues}
+    release_blocking: false
+    visibility: public
+
+  - id: security.dockerignore
+    title: Image builds exclude .env files from the build context
+    why: No secrets in build artefacts
+    applies: {status: prototype, dormant: true}
+    tier: files
+    paths:
+      - "**/.dockerignore"
+      - ".dockerignore"
+      - "**/*[Dd]ockerfile*"
+      - "*[Dd]ockerfile*"
+      - "**/*[Cc]ontainerfile*"
+      - "*[Cc]ontainerfile*"
+    check:
+      type: dockerignore
+      # Dockerfile or Containerfile (first letter in any case), with a
+      # `name.` prefix or a `.x`/`-x` suffix that isn't a common file type
+      dockerfile: &dockerfile >-
+        (^|/)([^/]*\.)?([Dd]ocker|[Cc]ontainer)file([.-](?!(dockerignore|md|rst|txt|py|json|ya?ml|toml|sh|js|ts|go|lock)$)[^/.]+)?$
+      required_any:
+        - [".env*"]
+        - ["**/.env*"]
+        # Case-insensitive variants
+        - [".[Ee][Nn][Vv]*"]
+        - ["**/.[Ee][Nn][Vv]*"]
+        # Allowlists: `*` first, then `!<path>` for what the build needs
+        - ["*"]
+        - [".env", ".env.*"]
+        - ["**/.env", "**/.env.*"]
+    fix: {class: agent-pr, lane: full}
+    release_blocking: true
+    visibility: public
+
+  - id: security.secret-scanning
+    title: Secret scanning with push protection
+    applies: {status: prototype, dormant: true}
+    tier: admin
+    check:
+      type: endpoint
+      path: repos/{repo}
+      expect:
+        security_and_analysis:
+          secret_scanning: {status: enabled}
+          secret_scanning_push_protection: {status: enabled}
+    fix: {class: ui-only, path: "Settings > Advanced Security > Secret Protection, Push protection"}
+    release_blocking: false
+    visibility: private
+
+  - id: security.dependabot-alerts
+    title: Dependabot alerts
+    applies: {status: prototype, dormant: true}
+    tier: admin
+    check: {type: endpoint, path: "repos/{repo}/vulnerability-alerts", expect_status: present}
+    fix: {class: owner-command, command: "gh api -X PUT repos/{repo}/vulnerability-alerts"}
+    release_blocking: false
+    visibility: private
+
+  - id: security.dependabot-updates
+    title: Dependabot security updates
+    applies: {status: prototype, dormant: true}
+    tier: admin
+    check:
+      type: endpoint
+      path: repos/{repo}/automated-security-fixes
+      expect: {enabled: true}
+    fix: {class: owner-command, command: "gh api -X PUT repos/{repo}/automated-security-fixes"}
+    release_blocking: false
+    visibility: private
+
+  - id: security.private-reporting
+    title: Private vulnerability reporting, as the organisation's security policy offers
+    why: SECURITY.md of elixir-cloud-aai/.github
+    applies: {status: prototype, dormant: true}
+    tier: admin
+    check:
+      type: endpoint
+      path: repos/{repo}/private-vulnerability-reporting
+      expect: {enabled: true}
+    fix:
+      class: owner-command
+      command: "gh api -X PUT repos/{repo}/private-vulnerability-reporting"
+    release_blocking: false
+    visibility: private
+
+  # --- testbed: CI, settings, Dependabot, default-branch ruleset --------
+
+  - id: ci.gate
+    title: ci.yml / CI with the gate job passed / CI passed, which needs every job
+    why: GitHub Actions conventions of uniqueg/lloping-llama (agents/contract-reviewer.md)
+    applies: {status: testbed}
+    tier: files
+    paths: [".github/workflows/ci.yml", ".github/workflows/ci.yaml"]
+    check:
+      type: workflow
+      path: .github/workflows/ci.yml
+      name: CI
+      forbid_paths_filters: true
+      # Kebab-case, one or two words
+      job_id_pattern: "[a-z][a-z0-9]*(-[a-z0-9]+)?"
+      gate:
+        job_id: passed
+        name: CI passed
+        if: always()
+        action: elixir-cloud-aai/.github/actions/gate
+    fix: {class: agent-pr, lane: light}
+    release_blocking: true
+    visibility: public
+
+  - id: ci.permissions
+    title: ci.yml sets the default permissions of its jobs at the top
+    applies: {status: testbed}
+    tier: files
+    paths: [".github/workflows/ci.yml"]
+    check:
+      type: file
+      path: .github/workflows/ci.yml
+      regex: "^permissions:"
+    fix: {class: agent-pr, lane: light}
+    release_blocking: false
+    visibility: public
+
+  - id: ci.pinned-actions
+    title: ci.yml pins every action to a full commit SHA
+    applies: {status: testbed}
+    tier: files
+    paths: [".github/workflows/ci.yml"]
+    check:
+      type: file
+      path: .github/workflows/ci.yml
+      forbid_regex: &unpinned >-
+        ^\s*(-\s+)?uses:\s*["']?(?!\./|docker://)[^@\s"'#]+@(?![0-9a-f]{40}(["'\s]|$))
+    fix: {class: agent-pr, lane: light}
+    release_blocking: false
+    visibility: public
+
+  - id: settings.merge
+    title: Squash merges only, with the PR title and a blank message; sign-off; branch deletion
+    applies: {status: testbed}
+    tier: admin
+    check:
+      type: repo_settings
+      equals:
+        allow_squash_merge: true
+        allow_merge_commit: false
+        allow_rebase_merge: false
+        squash_merge_commit_title: PR_TITLE
+        squash_merge_commit_message: BLANK
+        delete_branch_on_merge: true
+        allow_update_branch: true
+        allow_auto_merge: false
+        web_commit_signoff_required: true
+    fix:
+      class: owner-command
+      command: >-
+        gh api -X PATCH repos/{repo} -F allow_squash_merge=true -F allow_merge_commit=false
+        -F allow_rebase_merge=false -f squash_merge_commit_title=PR_TITLE
+        -f squash_merge_commit_message=BLANK -F delete_branch_on_merge=true
+        -F allow_update_branch=true -F allow_auto_merge=false -F web_commit_signoff_required=true
+    release_blocking: false
+    visibility: public
+
+  - id: settings.wiki
+    title: No wiki (docs live in the repository)
+    applies: {status: testbed}
+    tier: admin
+    check: {type: repo_settings, equals: {has_wiki: false}}
+    fix: {class: owner-command, command: "gh api -X PATCH repos/{repo} -F has_wiki=false"}
+    release_blocking: false
+    visibility: public
+
+  - id: settings.discussions
+    title: No repository discussions (the organisation's discussion board is the place)
+    applies: {status: testbed}
+    tier: admin
+    check: {type: repo_settings, equals: {has_discussions: false}}
+    fix: {class: owner-command, command: "gh api -X PATCH repos/{repo} -F has_discussions=false"}
+    release_blocking: false
+    visibility: public
+
+  - id: settings.actions-permissions
+    title: Workflows get a read-only GITHUB_TOKEN by default
+    applies: {status: testbed}
+    tier: admin
+    check:
+      type: endpoint
+      path: repos/{repo}/actions/permissions/workflow
+      expect: {default_workflow_permissions: read}
+    fix:
+      class: owner-command
+      command: >-
+        gh api -X PUT repos/{repo}/actions/permissions/workflow
+        -f default_workflow_permissions=read
+    release_blocking: false
+    visibility: private
+
+  - id: security.codeql
+    title: CodeQL default setup
+    applies: {status: testbed}
+    tier: admin
+    check:
+      type: endpoint
+      path: repos/{repo}/code-scanning/default-setup
+      expect: {state: configured}
+    fix: {class: ui-only, path: "Settings > Advanced Security > Code scanning > CodeQL analysis > Set up > Default"}
+    release_blocking: false
+    visibility: private
+
+  - id: dependabot.config
+    title: Dependabot covers every ecosystem in use, with the label type dependencies
+    why: README.md "Labels" of elixir-cloud-aai/.github
+    applies: {status: testbed}
+    tier: files
+    paths: [".github/dependabot.yml", ".github/dependabot.yaml"]
+    check:
+      type: dependabot
+      path: .github/dependabot.yml
+      labels: ["type: dependencies"]
+      # `target-branch` drops the entry's options on security updates
+      forbid_keys: [target-branch]
+      ecosystems:
+        - accept: [github-actions]
+          marker: '^\.github/(workflows/[^/]+\.ya?ml|actions/.+/action\.ya?ml)$'
+        - accept: [uv, pip]
+          marker: '(^|/)(pyproject\.toml|requirements[^/]*\.txt|uv\.lock)$'
+        - accept: [npm, bun]
+          marker: '(^|/)package\.json$'
+        - accept: [docker]
+          marker: *dockerfile
+        - accept: [pre-commit]
+          marker: '^\.pre-commit-config\.ya?ml$'
+        - accept: [helm]
+          marker: '(^|/)Chart\.yaml$'
+        - accept: [maven]
+          marker: '(^|/)pom\.xml$'
+    fix: {class: agent-pr, lane: light}
+    release_blocking: false
+    visibility: public
+
+  - id: rulesets.default-branch
+    title: A ruleset on the default branch; the CI gate is its only required check
+    why: GitHub Actions conventions of uniqueg/lloping-llama (agents/contract-reviewer.md)
+    applies: {status: testbed}
+    tier: public
+    check:
+      type: rulesets
+      by_default_branch:
+        dev: [dev]
+        main: [main]
+      required_checks: [{context: CI passed, integration_id: 15368}]
+    fix:
+      class: ui-only
+      path: "Settings > Rules > Rulesets > <default branch> > Require status checks to pass"
+      note: >-
+        the only required check is `CI passed` from GitHub Actions; reference rules in
+        policy/reference/rulesets/ of elixir-cloud-aai/.github
+    release_blocking: true
+    visibility: public
+
+  # --- production: branching, release rulesets, environments, releases --
+
+  - id: branching.model
+    title: "main only, or dev (default) and main, with main an ancestor of dev"
+    applies: {status: production}
+    tier: public
+    check:
+      type: branches
+      models:
+        - {branches: [main], default: main, absent: [dev]}
+        - branches: [dev, main]
+          default: dev
+          ancestors: [{branch: main, of: dev}]
+      # Before the first release, main doesn't exist yet: the first release
+      # pushes it
+      before_first_release: {branches: [dev], default: dev}
+      release_tag_pattern: "*v[0-9]*"
+    fix: {class: owner-command, command: "git push git@github.com:{repo}.git <sha>:main"}
+    release_blocking: true
+    visibility: public
+
+  - id: rulesets.release
+    title: Branch and tag rulesets of the release process
+    applies: {status: production}
+    tier: public
+    check:
+      type: rulesets
+      by_default_branch:
+        dev: [dev, main, prohibit non-release tags, "release tags: create", "release tags: immutable"]
+        main: [main, prohibit non-release tags, "release tags: create", "release tags: immutable"]
+      reference:
+        dev: reference/rulesets/dev.json
+        main: reference/rulesets/main.json
+        prohibit non-release tags: reference/rulesets/prohibit-non-release-tags.json
+        "release tags: create": reference/rulesets/release-tags-create.json
+        "release tags: immutable": reference/rulesets/release-tags-immutable.json
+    fix:
+      class: ui-only
+      path: "Settings > Rules > Rulesets"
+      note: the rules each ruleset needs are in policy/reference/rulesets/ of elixir-cloud-aai/.github
+    release_blocking: true
+    visibility: public
+
+  - id: rulesets.bypass
+    title: Only admins bypass the rulesets that need it
+    applies: {status: production}
+    tier: admin
+    check:
+      type: rulesets
+      reference:
+        dev: reference/rulesets/bypass/dev.json
+        prohibit non-release tags: reference/rulesets/bypass/prohibit-non-release-tags.json
+        "release tags: create": reference/rulesets/bypass/release-tags-create.json
+        "release tags: immutable": reference/rulesets/bypass/release-tags-immutable.json
+      compare_bypass: true
+    fix: {class: ui-only, path: "Settings > Rules > Rulesets > <ruleset> > Bypass list"}
+    release_blocking: false
+    visibility: private
+
+  - id: environments.release
+    title: "Environment release: the maintainer approves, self-review allowed, v* tags only"
+    applies: {status: production}
+    tier: public
+    check:
+      type: environments
+      name: release
+      reviewers: [{type: User, login: uniqueg}]
+      prevent_self_review: false
+      deployment_policy: {type: tag, names: ["v*"]}
+    fix: {class: ui-only, path: "Settings > Environments > release"}
+    release_blocking: true
+    visibility: private
+
+  - id: environments.dev-images
+    title: "Environment dev-images: no reviewers, branch dev only"
+    applies: {status: production, kinds: [image]}
+    tier: public
+    check:
+      type: environments
+      name: dev-images
+      reviewers: []
+      deployment_policy: {type: branch, names: [dev]}
+    fix: {class: ui-only, path: "Settings > Environments > dev-images"}
+    release_blocking: false
+    visibility: private
+
+  - id: secrets.dockerhub
+    title: Docker Hub credentials are org secrets and the org variable, visible to the repository
+    applies: {status: production, kinds: [image]}
+    tier: admin
+    check:
+      type: names_present
+      secrets: [DOCKERHUB_LOGIN, DOCKERHUB_TOKEN]
+      variables: [DOCKERHUB_ORG]
+      forbid_repo_secrets: true
+    fix:
+      class: maintainer
+      note: >-
+        give the repository access to the org secrets and variable; delete repository
+        secrets of the same names
+    release_blocking: true
+    visibility: private
+
+  - id: secrets.codecov
+    title: The Codecov token is an org secret, visible to the repository
+    applies: {status: production, kinds: [python]}
+    tier: admin
+    check:
+      type: names_present
+      secrets: [CODECOV_TOKEN]
+      forbid_repo_secrets: true
+    fix: {class: maintainer, note: give the repository access to the org secret; delete a repository secret of the same name}
+    release_blocking: false
+    visibility: private
+
+  - id: security.immutable-releases
+    title: Releases are immutable
+    applies: {status: production}
+    tier: admin
+    check:
+      type: endpoint
+      path: repos/{repo}/immutable-releases
+      expect: {enabled: true}
+    fix: {class: owner-command, command: "gh api -X PUT repos/{repo}/immutable-releases"}
+    release_blocking: true
+    visibility: public
+
+  - id: codeowners.file
+    title: A CODEOWNERS file in .github/ (the organisation's place for it)
+    applies: {status: production}
+    tier: files
+    paths: [".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"]
+    check: {type: file, path: .github/CODEOWNERS}
+    fix: {class: agent-pr, lane: light}
+    release_blocking: false
+    visibility: public
+
+  - id: citation.file
+    title: CITATION.cff with title, authors, version and release date
+    why: Zenodo archives each release with the CITATION.cff of the tagged commit
+    applies: {status: production, kinds: [python, pypi, npm, image, helm-chart]}
+    tier: files
+    paths: [CITATION.cff]
+    check:
+      type: file
+      path: CITATION.cff
+      yaml_has: [cff-version, title, authors, version, date-released]
+    fix: {class: agent-pr, lane: feather}
+    release_blocking: true
+    visibility: public
+
+  - id: citation.zenodo
+    title: Zenodo archives every release (GitHub integration on)
+    applies: {status: production, kinds: [python, pypi, npm, image, helm-chart]}
+    tier: files
+    check:
+      type: confirmed
+      question: Is the Zenodo GitHub integration switched on for this repository?
+    fix: {class: maintainer, note: check on zenodo.org (GitHub settings) and record a confirmation in the spec}
+    release_blocking: false
+    visibility: public
+
+  - id: docs.readthedocs
+    title: Docs build on Read the Docs (.readthedocs.yaml)
+    applies: {status: production, kinds: [python]}
+    tier: files
+    paths: [".readthedocs.yaml", ".readthedocs.yml"]
+    check: {type: file, path: .readthedocs.yaml}
+    fix: {class: agent-pr, lane: light}
+    release_blocking: false
+    visibility: public
+
+  - id: docs.mkdocs
+    title: Docs are built with MkDocs (mkdocs.yml)
+    applies: {status: production, kinds: [python]}
+    tier: files
+    paths: [mkdocs.yml, mkdocs.yaml]
+    check: {type: file, path: mkdocs.yml}
+    fix: {class: agent-pr, lane: light}
+    release_blocking: false
+    visibility: public
+
+  - id: release.workflow
+    title: release.yml / Release with kebab-case job IDs
+    why: GitHub Actions conventions of uniqueg/lloping-llama (agents/contract-reviewer.md)
+    applies: {status: production}
+    tier: files
+    paths: [".github/workflows/release.yml", ".github/workflows/release.yaml"]
+    check:
+      type: workflow
+      path: .github/workflows/release.yml
+      name: Release
+      job_id_pattern: "[a-z][a-z0-9]*(-[a-z0-9]+)?"
+    fix: {class: agent-pr, lane: full}
+    release_blocking: false
+    visibility: public
+
+  - id: release.check-release
+    title: The release workflow checks tag and commit with the shared check-release action
+    applies: {status: production, kinds: [python, pypi, npm, image, helm-chart]}
+    tier: files
+    paths: [".github/workflows/release.yml"]
+    check:
+      type: file
+      path: .github/workflows/release.yml
+      regex: '^\s*(-\s+)?uses:\s*["'']?elixir-cloud-aai/\.github/actions/check-release@[0-9a-f]{40}'
+    fix: {class: agent-pr, lane: full}
+    release_blocking: false
+    visibility: public
+
+  - id: release.publish-release
+    title: The release workflow creates the GitHub release with the shared publish-release action
+    applies: {status: production, kinds: [python, pypi, npm, image, helm-chart]}
+    tier: files
+    paths: [".github/workflows/release.yml"]
+    check:
+      type: file
+      path: .github/workflows/release.yml
+      regex: '^\s*(-\s+)?uses:\s*["'']?elixir-cloud-aai/\.github/actions/publish-release@[0-9a-f]{40}'
+    fix: {class: agent-pr, lane: full}
+    release_blocking: false
+    visibility: public
+
+  - id: release.pinned-actions
+    title: release.yml pins every action to a full commit SHA
+    applies: {status: production}
+    tier: files
+    paths: [".github/workflows/release.yml"]
+    check:
+      type: file
+      path: .github/workflows/release.yml
+      forbid_regex: *unpinned
+    fix: {class: agent-pr, lane: full}
+    release_blocking: false
+    visibility: public
+
+  - id: scan.workflow
+    title: scan.yml / Scan rescans the released images on a schedule
+    why: GitHub Actions conventions of uniqueg/lloping-llama (agents/contract-reviewer.md)
+    applies: {status: production, kinds: [image]}
+    tier: files
+    paths: [".github/workflows/scan.yml", ".github/workflows/scan.yaml"]
+    check:
+      type: workflow
+      path: .github/workflows/scan.yml
+      name: Scan
+      job_id_pattern: "[a-z][a-z0-9]*(-[a-z0-9]+)?"
+    fix: {class: agent-pr, lane: light}
+    release_blocking: false
+    visibility: public
+
+  - id: publish.pypi
+    title: PyPI trusted publishing from the release workflow, without tokens
+    applies: {status: production, kinds: [pypi]}
+    tier: files
+    check:
+      type: confirmed
+      question: >-
+        Is the trusted publisher of each PyPI project of this repository its release
+        workflow (release.yml) with its environment, and are no PyPI API tokens set up?
+    fix: {class: maintainer, note: check on pypi.org and record a confirmation in the spec}
+    release_blocking: true
+    visibility: public
+
+  - id: publish.npm
+    title: npm trusted publishing from the release workflow, without tokens
+    applies: {status: production, kinds: [npm]}
+    tier: files
+    check:
+      type: confirmed
+      question: >-
+        Is the trusted publisher of each npm package of this repository its release
+        workflow (release.yml) with its environment, and are no npm tokens set up?
+    fix: {class: maintainer, note: check on npmjs.com and record a confirmation in the spec}
+    release_blocking: true
+    visibility: public
