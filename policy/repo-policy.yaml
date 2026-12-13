@@ -27,7 +27,8 @@ lifecycle: [prototype, testbed, production]
 # image       container images published to Docker Hub
 # helm-chart  Helm charts published to GHCR
 # actions     the organisation's shared actions (this repository)
-kinds: [python, pypi, npm, image, helm-chart, actions]
+# release-assets  files attached to GitHub releases from the tagged commit (e.g. PDFs, ZIPs)
+kinds: [python, pypi, npm, image, helm-chart, actions, release-assets]
 
 repos:
   .github:
@@ -49,9 +50,9 @@ repos:
   brand:
     status: production
     # Brand kit: SVG masters, build scripts (not a package), fonts and the
-    # final files in dist/; releases through release.yml, which attaches the
-    # committed files of the tagged commit, so no kinds
-    kinds: []
+    # final files in dist/; release.yml attaches the committed files of the
+    # tagged commit to each release
+    kinds: [release-assets]
   cloud-components:
     status: production
     kinds: [npm]
@@ -588,7 +589,7 @@ items:
   - id: citation.file
     title: CITATION.cff with title, authors, version and release date
     why: Zenodo archives each release with the CITATION.cff of the tagged commit
-    applies: {status: production, kinds: [python, pypi, npm, image, helm-chart]}
+    applies: {status: production, kinds: [python, pypi, npm, image, helm-chart, release-assets]}
     tier: files
     paths: [CITATION.cff]
     check:
@@ -601,7 +602,7 @@ items:
 
   - id: citation.zenodo
     title: Zenodo archives every release (GitHub integration on)
-    applies: {status: production, kinds: [python, pypi, npm, image, helm-chart]}
+    applies: {status: production, kinds: [python, pypi, npm, image, helm-chart, release-assets]}
     tier: files
     check:
       type: confirmed
@@ -647,7 +648,7 @@ items:
 
   - id: release.check-release
     title: The release workflow checks tag and commit with the shared check-release action
-    applies: {status: production, kinds: [python, pypi, npm, image, helm-chart]}
+    applies: {status: production, kinds: [python, pypi, npm, image, helm-chart, release-assets]}
     tier: files
     paths: [".github/workflows/release.yml"]
     check:
@@ -660,7 +661,7 @@ items:
 
   - id: release.publish-release
     title: The release workflow creates the GitHub release with the shared publish-release action
-    applies: {status: production, kinds: [python, pypi, npm, image, helm-chart]}
+    applies: {status: production, kinds: [python, pypi, npm, image, helm-chart, release-assets]}
     tier: files
     paths: [".github/workflows/release.yml"]
     check:

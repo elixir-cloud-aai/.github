@@ -31,7 +31,7 @@ The spec has four parts:
   items, plus a check for new activity) and `archived` (only GitHub's
   archived flag).
 - `kinds`: what a repository builds (`python`, `pypi`, `npm`, `image`,
-  `helm-chart`, `actions`), independent of its status. Items for kinds
+  `helm-chart`, `actions`, `release-assets`), independent of its status. Items for kinds
   apply to repositories with any of them.
 - `repos`: each repository's status and kinds, with its exceptions and
   confirmations. Archived repositories need no entry. A repository that
