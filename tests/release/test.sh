@@ -328,9 +328,11 @@ expect_not_in "body: no What's Changed" "What's Changed" "${body}"
 expect_in "generated notes: tag, commit and previous tag" \
   "tag_name=v2.0.1 -f target_commitish=${plain} -f previous_tag_name=v2.0.0" \
   "$(cat "${GH_ARGS_LOG}")"
-printf '# v1.0.0\n\nThe first release.\n' > "${work}/v1.0.0.md"
+# Wrapped lines of the curated notes are joined (GitHub shows every line
+# break of a release body)
+printf '# v1.0.0\n\nThe first\nrelease.\n\n## Fixes\n\n- A fix,\n  wrapped (#1).\n' > "${work}/v1.0.0.md"
 body="$(render notes v1.0.0 "" "${first}" "${work}/v1.0.0.md")" || body="error"
-expect_in "first release: body" $'The first release.\n\n## Commits' "${body}"
+expect_in "first release: body" $'The first release.\n\n## Fixes\n\n- A fix, wrapped (#1).\n\n## Commits' "${body}"
 expect_not_in "first release: no previous tag" "previous_tag_name" "$(cat "${GH_ARGS_LOG}")"
 if render notes v2.0.1 v2.0.0 "${plain}" "${work}/bad.md" > /dev/null 2>&1; then
   echo "NOT OK: notes should fail on bad curated notes"

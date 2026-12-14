@@ -138,11 +138,19 @@ to be the latest release.
   is also checked with `check-only`, before anything is published (but
   drafts are visible only with `contents: write`, so `check-only` with
   `contents: read` doesn't see them).
+- **No hard-wrapped lines:** GitHub shows every line break of a release
+  body, unlike Markdown files in a repository, so the curated notes go into
+  the release with the lines of each paragraph, list item and block quote
+  joined (`publish.py unwrap <notes>` prints them so). Wrap the file as
+  you like; fenced and indented code, tables, HTML blocks and comments,
+  headings, link reference definitions and hard line breaks (two spaces or
+  a backslash at the end of a line) stay as they are.
 - **No changes to existing releases:** if a draft of the tag exists, the
   action fails before it generates notes: delete the draft (e.g., of a
   failed attempt) and re-run. If a published release of the tag exists,
   `check-only` fails (release the next version); creating it passes without
-  changes only if the release's body starts with the curated notes and it
+  changes only if the release's body starts with the curated notes
+  (unwrapped, or as written for releases of earlier versions) and it
   has the same title and pre-release flag, and an asset with the name of
   each file of `assets`, with the file's SHA-256 if GitHub reports the
   asset's digest (e.g., when the job is re-run after a creation that

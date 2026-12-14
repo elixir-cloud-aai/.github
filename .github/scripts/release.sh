@@ -24,9 +24,15 @@
 #     Fails unless <file> holds finished curated notes of <tag>.
 #
 #   release.sh notes <tag> <previous release or ""> <commit> <file>
-#     Prints the body of the GitHub release: the curated notes <file> and
-#     GitHub's generated notes (needs GH_REPO and a token).
+#     Prints the body of the GitHub release: the curated notes <file>,
+#     without soft line breaks (GitHub shows every line break of a release
+#     body), and GitHub's generated notes (needs GH_REPO and a token, and
+#     Python 3.10 or later as `python3`).
 set -euo pipefail
+
+# Joins the lines of each paragraph and list item of the curated notes, as
+# the publish-release action does for other repositories
+publish_script="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/actions/publish-release/publish.py"
 
 # The pathspec of the files that callers run: the actions, without docs
 release_paths=(actions ':(exclude,glob)actions/**/*.md')
@@ -335,7 +341,8 @@ lint() {
 }
 
 # Prints the body of the GitHub release of <tag>: the curated notes <file>
-# (checked by `lint`, without their title), then GitHub's generated notes
+# (checked by `lint`, without their title and soft line breaks), then
+# GitHub's generated notes
 # since <previous release>: the list of pull requests (without its heading)
 # under `## Commits`, the `**Full Changelog**` line last
 notes() {
@@ -344,7 +351,7 @@ notes() {
   tag="$1" previous="$2" commit="$3" file="$4"
   [[ -n "${GH_REPO:-}" ]] || die "GH_REPO is not set"
   lint "${tag}" "${file}"
-  tail -n +2 "${file}" | trim_blank_lines
+  tail -n +2 "${file}" | python3 -I "${publish_script}" unwrap - | trim_blank_lines
   local -a args=(-f tag_name="${tag}" -f target_commitish="${commit}")
   [[ -z "${previous}" ]] || args+=(-f previous_tag_name="${previous}")
   generated="$(gh api "repos/${GH_REPO}/releases/generate-notes" \
