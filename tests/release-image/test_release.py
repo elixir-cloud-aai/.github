@@ -12,7 +12,7 @@ import sys
 import tempfile
 import types
 import unittest
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from typing import Any, ClassVar
@@ -67,7 +67,9 @@ def _settings(**changes: str) -> Any:
     )
 
 
-def _release(tag: str, *, draft: bool = False, prerelease: bool = False) -> dict:
+def _release(
+    tag: str, *, draft: bool = False, prerelease: bool = False
+) -> dict[str, Any]:
     """Return a release as the REST API lists it.
 
     Args:
@@ -91,7 +93,9 @@ class FakeGh:
     """
 
     def __init__(
-        self, releases: list[dict] | None = None, tags: list[str] | None = None
+        self,
+        releases: list[dict[str, Any]] | None = None,
+        tags: list[str] | None = None,
     ) -> None:
         """Set the releases and tags.
 
@@ -140,6 +144,9 @@ class FakeDocker:
         error: Error to raise for every `inspect`, if any.
         broken: References that `create` doesn't move (to test the check
             after tagging).
+        before: Changes to make once, right before the next `create` of a
+            reference (e.g., another release that runs at the same time),
+            by reference.
     """
 
     def __init__(self, manifests: dict[str, str] | None = None) -> None:
@@ -153,6 +160,7 @@ class FakeDocker:
         self.calls: list[list[str]] = []
         self.error: str | None = None
         self.broken: set[str] = set()
+        self.before: dict[str, Callable[[], None]] = {}
 
     def __call__(self, args: Sequence[str]) -> str:
         """Answer a call like `docker` would.
@@ -193,6 +201,8 @@ class FakeDocker:
                     + "\n"
                 )
             case ["buildx", "imagetools", "create", *options, "--tag", ref, source]:
+                if ref in self.before:
+                    self.before.pop(ref)()
                 if ref not in self.broken:
                     # Without the option, buildx wraps a single manifest in
                     # a new index, with another digest
@@ -547,6 +557,39 @@ class TestLatest(unittest.TestCase):
         self.assertTrue(self._latest(gh, docker))
         self.assertEqual([c[3] for c in docker.calls], [f"{IMAGE}:1.3.0"])
 
+    def test_higher_release(self) -> None:
+        """The decision names the highest completed release above this one."""
+        decide = release.latest_decision
+        self.assertEqual(decide(_settings(), FakeGh(), FakeDocker())[2], None)
+        gh = FakeGh(
+            [
+                _release("v1.3.0"),
+                _release("v1.2.5"),
+                _release("v2.0.0rc1", prerelease=True),
+            ]
+        )
+        self.assertEqual(decide(_settings(), gh, FakeDocker())[2], "1.3.0")
+        # A higher image tagged in the registry, not yet released, above the
+        # highest published release
+        gh = FakeGh([_release("v1.3.0")], ["v1.2.0", "v1.3.0", "v1.4.0", "v1.5.0"])
+        docker = FakeDocker({f"{IMAGE}:1.4.0": OTHER})
+        self.assertEqual(decide(_settings(), gh, docker)[:3:2], (False, "1.4.0"))
+        # Pending tags below the highest published release aren't inspected
+        gh = FakeGh([_release("v1.4.0")], ["v1.2.0", "v1.3.0", "v1.4.0"])
+        docker = FakeDocker({f"{IMAGE}:1.3.0": OTHER})
+        self.assertEqual(decide(_settings(), gh, docker)[2], "1.4.0")
+        self.assertEqual(docker.calls, [])
+
+    def test_failed_after_image(self) -> None:
+        """A higher release that failed after tagging its image keeps `latest`.
+
+        Its image is released (checked, attested, signed and tagged); only
+        its GitHub release is missing, until its failed jobs are re-run.
+        """
+        gh = FakeGh([_release("v1.1.0")], ["v1.1.0", "v1.2.0", "v1.3.0"])
+        docker = FakeDocker({f"{IMAGE}:1.3.0": OTHER})
+        self.assertFalse(self._latest(gh, docker))
+
     def test_unexpected_releases(self) -> None:
         """A malformed list of releases fails."""
         gh = FakeGh()
@@ -599,6 +642,23 @@ class TestTag(unittest.TestCase):
         ):
             release.tag(_settings(), FakeGh(), docker)
 
+    def test_version_not_moved(self) -> None:
+        """A version tag that doesn't point to the digest afterwards fails."""
+        docker = FakeDocker({f"{IMAGE}:1.2.0": DIGEST})
+        docker.broken.add(f"{IMAGE}:1.2.0")
+        # Moved by someone else between the check and the write
+        docker.before[f"{IMAGE}:1.2.0"] = lambda: docker.manifests.update(
+            {f"{IMAGE}:1.2.0": OTHER}
+        )
+        with (
+            redirect_stderr(io.StringIO()),
+            self.assertRaisesRegex(
+                release.ReleaseError, f"{IMAGE}:1.2.0 points to {OTHER}"
+            ),
+        ):
+            release.tag(_settings(), FakeGh(), docker)
+        self.assertNotIn(f"{IMAGE}:latest", docker.manifests)
+
     def test_copied_as_is(self) -> None:
         """Tags copy the source as is (no new index around a manifest)."""
         docker = FakeDocker()
@@ -643,6 +703,138 @@ class TestTag(unittest.TestCase):
         ):
             release.tag(_settings(), FakeGh(), failing)
         self.assertNotIn(f"{IMAGE}:latest", docker.manifests)
+
+
+class TestRace(unittest.TestCase):
+    """Releases of the same image that run at the same time.
+
+    `latest` is decided again right before each write and checked after it,
+    so that a release that decided before a higher one finished doesn't
+    leave `latest` at its older digest.
+    """
+
+    def _higher(
+        self, gh: FakeGh, docker: FakeDocker, *, published: bool = True
+    ) -> Callable[[], None]:
+        """Return a release of `v1.3.0` that finishes at once.
+
+        Args:
+            gh: Stand-in for `gh`, to add its tag (and release) to.
+            docker: Stand-in for `docker`, to add its image tags to.
+            published: Whether its GitHub release is published too.
+
+        Returns:
+            A function that runs the release.
+        """
+
+        def run() -> None:
+            docker.manifests[f"{IMAGE}@{OTHER}"] = OTHER
+            docker.manifests[f"{IMAGE}:1.3.0"] = OTHER
+            docker.manifests[f"{IMAGE}:latest"] = OTHER
+            gh.tags.append("v1.3.0")
+            if published:
+                gh.releases.append(_release("v1.3.0"))
+
+        return run
+
+    def test_higher_tagged_meanwhile(self) -> None:
+        """A higher release that sets `latest` first keeps it.
+
+        This release decided before the higher one tagged its image, and
+        writes `latest` after it: the check after the write points `latest`
+        back to the higher release's digest.
+        """
+        for published in (False, True):
+            with self.subTest(published=published):
+                gh, docker = FakeGh(), FakeDocker()
+                docker.before[f"{IMAGE}:latest"] = self._higher(
+                    gh, docker, published=published
+                )
+                err = io.StringIO()
+                with redirect_stderr(err):
+                    outputs = release.tag(_settings(), gh, docker)
+                self.assertEqual(docker.manifests[f"{IMAGE}:latest"], OTHER)
+                self.assertEqual(docker.manifests[f"{IMAGE}:1.2.0"], DIGEST)
+                self.assertEqual(outputs["latest"], "false")
+                self.assertEqual(outputs["tags"], f"{IMAGE}:1.2.0")
+                self.assertEqual(
+                    docker.created(),
+                    [f"{IMAGE}:1.2.0", f"{IMAGE}:latest", f"{IMAGE}:latest"],
+                )
+                self.assertIn("1.3.0", err.getvalue())
+
+    def test_lower_tagged_meanwhile(self) -> None:
+        """A lower release that writes `latest` meanwhile is undone."""
+        gh, docker = FakeGh(), FakeDocker({f"{IMAGE}@{OTHER}": OTHER})
+
+        def lower() -> None:
+            docker.manifests[f"{IMAGE}:1.1.1"] = OTHER
+            docker.manifests[f"{IMAGE}:latest"] = OTHER
+
+        # Right after this release's write, before its check
+        docker.before[f"{IMAGE}:latest"] = lambda: docker.before.update(
+            {"check": lower}
+        )
+        original = docker.__call__
+
+        def run(args: Sequence[str]) -> str:
+            if list(args[2:4]) == ["inspect", f"{IMAGE}:latest"] and (
+                hook := docker.before.pop("check", None)
+            ):
+                hook()
+            return original(args)
+
+        with redirect_stderr(io.StringIO()):
+            outputs = release.tag(_settings(), gh, run)
+        self.assertEqual(docker.manifests[f"{IMAGE}:latest"], DIGEST)
+        self.assertEqual(outputs["latest"], "true")
+
+    def test_rerun(self) -> None:
+        """A re-run whose digest is `latest` already doesn't write it again."""
+        docker = FakeDocker({f"{IMAGE}:1.2.0": DIGEST, f"{IMAGE}:latest": DIGEST})
+        with redirect_stderr(io.StringIO()):
+            outputs = release.tag(_settings(), FakeGh(), docker)
+        self.assertEqual(outputs["latest"], "true")
+        self.assertEqual(docker.created(), [f"{IMAGE}:1.2.0"])
+
+    def test_decided_before_each_write(self) -> None:
+        """Each write of `latest` follows a fresh decision."""
+        gh, docker = FakeGh(), FakeDocker()
+        with redirect_stderr(io.StringIO()):
+            release.tag(_settings(), gh, docker)
+        releases = ["api", "--paginate", "--slurp", RELEASES_PATH]
+        # One decision before the write, one to check it
+        self.assertEqual(gh.calls.count(releases), 2)
+
+    def test_higher_without_image(self) -> None:
+        """A higher release published meanwhile without image isn't copied."""
+        gh, docker = FakeGh(), FakeDocker()
+
+        def legacy() -> None:
+            gh.releases.append(_release("v1.3.0"))
+
+        docker.before[f"{IMAGE}:latest"] = legacy
+        err = io.StringIO()
+        with redirect_stderr(err):
+            outputs = release.tag(_settings(), gh, docker)
+        self.assertEqual(outputs["latest"], "false")
+        self.assertIn("::warning", err.getvalue())
+        self.assertEqual(docker.created(), [f"{IMAGE}:1.2.0", f"{IMAGE}:latest"])
+
+    def test_keeps_moving(self) -> None:
+        """`latest` that never settles fails after a few writes."""
+        docker = FakeDocker({f"{IMAGE}:latest": OTHER})
+        docker.broken.add(f"{IMAGE}:latest")
+        with (
+            redirect_stderr(io.StringIO()),
+            self.assertRaisesRegex(
+                release.ReleaseError, f"{IMAGE}:latest points to {OTHER}"
+            ),
+        ):
+            release.tag(_settings(), FakeGh(), docker)
+        self.assertEqual(
+            docker.created().count(f"{IMAGE}:latest"), release.LATEST_ATTEMPTS
+        )
 
 
 class TestMain(unittest.TestCase):
@@ -725,6 +917,10 @@ class TestMain(unittest.TestCase):
             f'  "inspect {IMAGE}:1.2.0") if ! grep -q create "{log}"; then\n'
             '      echo "ERROR: $4: not found" >&2; exit 1; fi\n'
             f"    echo '{manifest}' ;;\n"
+            # And `latest`, once it was created
+            f'  "inspect {IMAGE}:latest") if ! grep -q "tag {IMAGE}:latest" "{log}"\n'
+            '    then echo "ERROR: $4: not found" >&2; exit 1; fi\n'
+            f"    echo '{manifest}' ;;\n"
             f"  inspect*) echo '{manifest}' ;;\n"
             "esac\n",
             encoding="utf-8",
@@ -758,7 +954,8 @@ class TestMain(unittest.TestCase):
             f" --tag {IMAGE}:latest {IMAGE}@{DIGEST}",
             calls,
         )
-        self.assertEqual(len(calls), 10, calls)
+        # The check of `latest` after its write decides again
+        self.assertEqual(len(calls), 13, calls)
 
     def test_run(self) -> None:
         """`_run` returns the output of a program, and fails with its error."""

@@ -17,9 +17,10 @@ in this order:
    identity); the signature covers every tag of the digest;
 5. checks the version's image tag again (another run may have set it in
    the meantime), then **tags** the digest `X.Y.Z`, decides whether it is
-   the highest stable release, and if so tags it `latest` (see
-   [Latest](#latest)); tags copy the digest as is (no new index around a
-   single manifest), and each is checked to point to the digest.
+   the highest stable release, and if so tags it `latest`, decided again
+   right before each write and checked after it (see [Latest](#latest));
+   tags copy the digest as is (no new index around a single manifest), and
+   each is checked to point to the digest.
 
 The first step fails before anything is attested, signed or tagged.
 
@@ -47,13 +48,25 @@ stuck before 1.0.0.
 The GitHub release of a version is published after its image (in the
 `publish` job), so a higher version can be in between: tagged in the
 registry, but not released yet. A higher stable version tag of the
-repository whose image tag exists counts as released, so that a release of
-a lower version that runs in between doesn't take `latest` from it; a
-higher tag without an image (e.g., a release that failed before tagging)
-doesn't count. Two releases of one image that decide `latest` at the same
-time can still both set it, the lower one last: registries have no atomic
-"set if unchanged", so release jobs of one image run one at a time (see the
-concurrency group in [Usage](#usage)).
+repository whose image tag exists counts as released (its image is
+checked, attested, signed and tagged), so that a release of a lower version
+that runs in between doesn't take `latest` from it. A higher tag without an
+image tag (e.g., a release that failed before tagging its image) doesn't
+count, so it never keeps a lower release from `latest`. A higher release
+that failed after tagging its image (e.g., in its `publish` job) keeps
+`latest` until its failed jobs are re-run; until then, the GitHub release
+marked "Latest" can be a lower one.
+
+Two releases of one image can run at the same time, and registries have no
+atomic "set if unchanged" for tags. So `latest` is decided again right
+before each write, and checked after it: if a higher release completed in
+the meantime (published, or its image tagged), `latest` is pointed to that
+release's image; if `latest` was moved to another digest otherwise, it is
+pointed back. A release that isn't `latest` when it first decides never
+writes it. After three writes that don't hold, the action fails. Release
+jobs of one image should still run one at a time (see the concurrency group
+in [Usage](#usage)), which keeps these repairs for releases of other
+workflows (e.g., a manual re-run).
 
 With `tag-prefix`, only releases and tags that are the prefix followed
 by a version as publish-release reads it count (e.g., `1.2.0` or `2.0`,
@@ -211,7 +224,9 @@ Set only if the image was released:
 
 - `version`: the version, which is the image tag: the Git tag without
   `tag-prefix` (e.g., `1.2.0`).
-- `latest`: `true` if the image was tagged `latest`, else `false`.
+- `latest`: `true` if `latest` points to the digest in the end, else
+  `false` (also if a higher release completed meanwhile, and `latest`
+  was pointed to its image).
 - `tags`: the image references that were tagged, space-separated (e.g.,
   `docker.io/elixircloud/tesk-api:1.2.0 docker.io/elixircloud/tesk-api:latest`).
 
@@ -225,7 +240,9 @@ that the rules can't drift apart). CI tests it on three levels:
 - the script's unit tests in
   [`tests/release-image/`](../../tests/release-image/) (`unittest`, against
   stand-ins for `gh` and `docker`): settings, the version check, the
-  `latest` rule (also against publish-release's `is_latest`) and the tags;
+  `latest` rule (also against publish-release's `is_latest`), the tags,
+  and releases that run at the same time (a higher one that completes, a
+  lower one that writes `latest` meanwhile, `latest` that doesn't hold);
 - the script against a local registry with two images and this
   repository's real releases: a new highest version (`latest`), a re-run,
   another digest of a published version, a lower version and

@@ -47,7 +47,7 @@ outputs:
     description: The version, the image tag (the Git tag without `tag-prefix`).
     value: ${{ steps.tag.outputs.version }}
   latest:
-    description: "`true` if the image was tagged `latest`, else `false`."
+    description: "`true` if `latest` points to the digest in the end, else `false`."
     value: ${{ steps.tag.outputs.latest }}
   tags:
     description: The image references that were tagged, space-separated.
