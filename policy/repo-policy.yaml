@@ -21,13 +21,15 @@ org: elixir-cloud-aai
 lifecycle: [prototype, testbed, production]
 
 # What a repository builds, orthogonal to the status:
-# python      Python code with `pyproject.toml` (docs on Read the Docs)
-# pypi        Python packages published to PyPI
-# npm         packages published to npm
-# image       container images published to Docker Hub
-# helm-chart  Helm charts published to GHCR
-# actions     the organisation's shared actions (this repository)
-kinds: [python, pypi, npm, image, helm-chart, actions]
+# python          Python code with `pyproject.toml` (docs on Read the Docs)
+# pypi            Python packages published to PyPI
+# npm             packages published to npm
+# image           container images published to Docker Hub
+# helm-chart      Helm charts published to GHCR
+# actions         the organisation's shared actions (this repository)
+# release-assets  files attached to GitHub releases by the release workflow
+#                 (for example PDFs and ZIPs)
+kinds: [python, pypi, npm, image, helm-chart, actions, release-assets]
 
 repos:
   .github:
@@ -46,6 +48,13 @@ repos:
         reason: This repository is the source of the organisation's discussion board
         decision: README.md "Community health files"
         expires: 2027-06-01
+  brand:
+    status: production
+    # Brand kit: SVG masters, build scripts, fonts and the final files in
+    # dist/; release.yml attaches the brand files (PDFs and more) to each
+    # release. Not `python`: its pyproject.toml only pins the build tools,
+    # it has no Python docs to build on Read the Docs.
+    kinds: [release-assets]
   cloud-components:
     status: production
     kinds: [npm]
@@ -582,7 +591,7 @@ items:
   - id: citation.file
     title: CITATION.cff with title, authors, version and release date
     why: Zenodo archives each release with the CITATION.cff of the tagged commit
-    applies: {status: production, kinds: [python, pypi, npm, image, helm-chart]}
+    applies: {status: production, kinds: [python, pypi, npm, image, helm-chart, release-assets]}
     tier: files
     paths: [CITATION.cff]
     check:
@@ -595,7 +604,7 @@ items:
 
   - id: citation.zenodo
     title: Zenodo archives every release (GitHub integration on)
-    applies: {status: production, kinds: [python, pypi, npm, image, helm-chart]}
+    applies: {status: production, kinds: [python, pypi, npm, image, helm-chart, release-assets]}
     tier: files
     check:
       type: confirmed
@@ -641,7 +650,7 @@ items:
 
   - id: release.check-release
     title: The release workflow checks tag and commit with the shared check-release action
-    applies: {status: production, kinds: [python, pypi, npm, image, helm-chart]}
+    applies: {status: production, kinds: [python, pypi, npm, image, helm-chart, release-assets]}
     tier: files
     paths: [".github/workflows/release.yml"]
     check:
@@ -654,7 +663,7 @@ items:
 
   - id: release.publish-release
     title: The release workflow creates the GitHub release with the shared publish-release action
-    applies: {status: production, kinds: [python, pypi, npm, image, helm-chart]}
+    applies: {status: production, kinds: [python, pypi, npm, image, helm-chart, release-assets]}
     tier: files
     paths: [".github/workflows/release.yml"]
     check:
