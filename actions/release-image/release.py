@@ -49,6 +49,8 @@ from pathlib import Path
 TITLE = "Release image"
 
 Runner = Callable[[Sequence[str]], str]
+# Sort key of a version, as publish-release computes it (`parse_version`)
+Version = tuple[int, int, int, int, int]
 
 
 def _load(name: str, path: Path) -> types.ModuleType:
@@ -366,7 +368,7 @@ def _published(settings: Settings, gh: Runner) -> list[dict[str, object]]:
         `tag_name`. From 1.0.0, `prerelease` is GitHub's flag; below, it is
         set from the version (if it has a pre-release), as `publish-release`
         flags every release below 1.0.0, so that its `is_latest` compares
-        stable versions below 1.0.0 too (see `is_latest`).
+        stable versions below 1.0.0 too (see `latest_decision`).
 
     Raises:
         ReleaseError: If the releases can't be read.
@@ -440,58 +442,66 @@ def _is_stable(version: str) -> bool:
     )
 
 
-def latest_decision(
-    settings: Settings, gh: Runner = _gh, docker: Runner = _docker
-) -> tuple[bool, str, str | None]:
-    """Return whether the release's image becomes `latest`, why, and else which.
+@dataclass(frozen=True)
+class Decision:
+    """A decision on `latest` (see `latest_decision`).
 
-    The rule of `publish-release` (`is_latest`, the same code): `latest` if
-    no published release has a higher version, among the stable versions
-    (no pre-release). Unlike GitHub releases, whose pre-release flag
-    `publish-release` sets for all versions below 1.0.0, stable versions
-    below 1.0.0 count, so that repositories before 1.0.0 have a `latest`
-    image. Higher stable versions whose release is not published (e.g., a
-    release still running, or one that failed after tagging its image)
-    count if their image tag exists: their image is released, and a
-    release of a lower version that runs in between mustn't move `latest`
-    back. Higher tags without image tag (e.g., a release that failed before
-    it) don't count.
+    Attributes:
+        latest: Whether the release's image becomes `latest`.
+        reason: Why, for the log.
+        higher: If not, the version of the highest completed stable release
+            above this one (published, or tagged in the registry), if there
+            is one.
+    """
+
+    latest: bool
+    reason: str
+    higher: str | None = None
+
+
+def _highest_published(
+    version: str, releases: list[dict[str, object]]
+) -> tuple[Version, str] | None:
+    """Return the highest published stable release above a version.
+
+    Args:
+        version: The release version.
+        releases: The published releases (see `_published`).
+
+    Returns:
+        Its version key and version; `None` if, by publish-release's rule
+        (`is_latest`, its own code), the version is the latest release.
+    """
+    if publish_release.is_latest(version, False, releases):
+        return None
+    key = publish_release.parse_version(version)
+    # The same filter as publish-release's rule
+    return max(
+        (other_key, str(r["tag_name"]))
+        for r in releases
+        if not r["prerelease"]
+        and (other_key := publish_release.parse_version(str(r["tag_name"]))) > key
+    )
+
+
+def _highest_pending(
+    settings: Settings, floor: Version, released: set[str], gh: Runner, docker: Runner
+) -> str | None:
+    """Return the highest unpublished stable version above a floor with image.
 
     Args:
         settings: The settings.
+        floor: Version key that the version must exceed.
+        released: Versions of the published releases.
         gh: Runs the GitHub CLI.
         docker: Runs Docker.
 
     Returns:
-        Whether to tag `latest`; the reason; and the version of the highest
-        completed stable release above this one (published, or tagged in
-        the registry), if there is one.
-
-    Raises:
-        ReleaseError: If the releases, tags or image tags can't be read.
+        The highest version of a tag with the prefix, above the floor, without
+        published release, whose image tag exists (e.g., a release that is
+        still running, or failed after tagging its image); `None` if there is
+        none.
     """
-    version = settings.version
-    if settings.latest == "false":
-        return False, "latest: false", None
-    if not _is_stable(version):
-        return False, f"{version} is a pre-release", None
-    releases = _published(settings, gh)
-    key = publish_release.parse_version(version)
-    # publish-release's rule, by its own code; the same filter names the
-    # highest of the published releases that win
-    published_latest = publish_release.is_latest(version, False, releases)
-    highest = (
-        None
-        if published_latest
-        else max(
-            (other_key, str(r["tag_name"]))
-            for r in releases
-            if not r["prerelease"]
-            and (other_key := publish_release.parse_version(str(r["tag_name"]))) > key
-        )
-    )
-    floor = key if highest is None else highest[0]
-    released = {str(r["tag_name"]) for r in releases}
     names = gh(
         [
             "api",
@@ -511,21 +521,26 @@ def latest_decision(
     )
     for _, other in reversed(pending):
         if tag_digest(f"{settings.image}:{other}", docker) is not None:
-            reason = (
-                f"{other} is tagged in the registry, but its release is not published"
-            )
-            return False, reason, other
-    if highest is not None:
-        return False, "a published release has a higher version", highest[1]
-    return True, "highest stable release", None
+            return str(other)
+    return None
 
 
-def is_latest(
+def latest_decision(
     settings: Settings, gh: Runner = _gh, docker: Runner = _docker
-) -> tuple[bool, str]:
-    """Return whether the release's image becomes `latest`, and why.
+) -> Decision:
+    """Decide whether the release's image becomes `latest`.
 
-    See `latest_decision`.
+    The rule of `publish-release` (`is_latest`, the same code): `latest` if
+    no published release has a higher version, among the stable versions
+    (no pre-release). Unlike GitHub releases, whose pre-release flag
+    `publish-release` sets for all versions below 1.0.0, stable versions
+    below 1.0.0 count, so that repositories before 1.0.0 have a `latest`
+    image. Higher stable versions whose release is not published (e.g., a
+    release still running, or one that failed after tagging its image)
+    count if their image tag exists: their image is released, and a
+    release of a lower version that runs in between mustn't move `latest`
+    back. Higher tags without image tag (e.g., a release that failed before
+    it) don't count.
 
     Args:
         settings: The settings.
@@ -533,10 +548,32 @@ def is_latest(
         docker: Runs Docker.
 
     Returns:
-        Whether to tag `latest`, and the reason.
+        The decision.
+
+    Raises:
+        ReleaseError: If the releases, tags or image tags can't be read.
     """
-    latest, reason, _ = latest_decision(settings, gh, docker)
-    return latest, reason
+    version = settings.version
+    if settings.latest == "false":
+        return Decision(False, "latest: false")
+    if not _is_stable(version):
+        return Decision(False, f"{version} is a pre-release")
+    releases = _published(settings, gh)
+    published = _highest_published(version, releases)
+    floor = (
+        publish_release.parse_version(version) if published is None else published[0]
+    )
+    released = {str(r["tag_name"]) for r in releases}
+    pending = _highest_pending(settings, floor, released, gh, docker)
+    if pending is not None:
+        return Decision(
+            False,
+            f"{pending} is tagged in the registry, but its release is not published",
+            pending,
+        )
+    if published is not None:
+        return Decision(False, "a published release has a higher version", published[1])
+    return Decision(True, "highest stable release")
 
 
 def _copy(settings: Settings, reference: str, digest: str, docker: Runner) -> None:
@@ -584,6 +621,50 @@ def _tag(settings: Settings, reference: str, docker: Runner) -> None:
         raise ReleaseError(f"{reference} points to {actual}, not to {settings.digest}")
 
 
+def _check_version(settings: Settings, docker: Runner) -> None:
+    """Check that the version's image tag still points to the digest.
+
+    Args:
+        settings: The settings.
+        docker: Runs Docker.
+
+    Raises:
+        ReleaseError: If it doesn't (another run of the same version, with
+            another digest, tagged it meanwhile).
+    """
+    reference = f"{settings.image}:{settings.version}"
+    actual = tag_digest(reference, docker)
+    if actual != settings.digest:
+        raise ReleaseError(
+            f"{reference} points to {actual}, not to {settings.digest}: another"
+            " release of this version moved it; run the release jobs of one"
+            " image in a concurrency group"
+        )
+
+
+def _latest_target(
+    settings: Settings, decision: Decision, docker: Runner
+) -> str | None:
+    """Return the digest that `latest` should point to after this run wrote it.
+
+    Args:
+        settings: The settings.
+        decision: The latest decision.
+        docker: Runs Docker.
+
+    Returns:
+        This release's digest if it is `latest`; else the digest of the
+        higher release that completed meanwhile; `None` if that release has
+        no image tag.
+    """
+    if decision.latest:
+        return settings.digest
+    if decision.higher is None:
+        # Only `latest: false` and pre-releases, which never get here
+        raise ReleaseError(f"Unexpected decision on latest: {decision.reason}")
+    return tag_digest(f"{settings.image}:{decision.higher}", docker)
+
+
 def _set_latest(settings: Settings, gh: Runner, docker: Runner) -> bool:
     """Tag the digest `latest` if it is the highest stable release.
 
@@ -593,7 +674,9 @@ def _set_latest(settings: Settings, gh: Runner, docker: Runner) -> bool:
     higher release is completed by then (see `latest_decision`), `latest`
     is pointed to its digest instead; if `latest` was moved to another
     digest otherwise, it is pointed back. Releases that aren't `latest`
-    when they first decide never write it.
+    when they first decide never write it. The version's image tag is
+    checked again each time, so that a run never ends with `latest` on a
+    digest that its version tag no longer names.
 
     Args:
         settings: The settings.
@@ -605,54 +688,50 @@ def _set_latest(settings: Settings, gh: Runner, docker: Runner) -> bool:
 
     Raises:
         ReleaseError: If the releases, tags or image tags can't be read, a
-            tag can't be set, or `latest` still points elsewhere after
-            `LATEST_ATTEMPTS` writes.
+            tag can't be set, the version's tag was moved, or `latest` still
+            points elsewhere after `LATEST_ATTEMPTS` writes.
     """
     reference = f"{settings.image}:latest"
-    for attempt in range(LATEST_ATTEMPTS + 1):
-        latest, reason, higher = latest_decision(settings, gh, docker)
-        if attempt == 0:
+    decision = latest_decision(settings, gh, docker)
+    print(
+        f"::notice title={TITLE}::latest {'set' if decision.latest else 'not set'}:"
+        f" {decision.reason}",
+        file=sys.stderr,
+    )
+    if not decision.latest:
+        return False
+    writes = 0
+    while True:
+        _check_version(settings, docker)
+        expected = _latest_target(settings, decision, docker)
+        current = tag_digest(reference, docker)
+        if expected is None:
             print(
-                f"::notice title={TITLE}::latest {'set' if latest else 'not set'}:"
-                f" {reason}",
+                f"::warning title={TITLE}::{decision.higher} became latest"
+                f" meanwhile ({decision.reason}), but has no image tag in"
+                f" {settings.image}: {reference} left as it is",
                 file=sys.stderr,
             )
-            if not latest:
-                return False
-        expected = settings.digest
-        if not latest:
-            # Only after this run wrote `latest`: a higher release completed
-            # meanwhile
-            found = tag_digest(f"{settings.image}:{higher}", docker)
-            if found is not None:
-                expected = found
-            else:
-                print(
-                    f"::warning title={TITLE}::{higher or 'another release'} became"
-                    f" latest meanwhile ({reason}), but has no image tag in"
-                    f" {settings.image}: {reference} left as it is",
-                    file=sys.stderr,
-                )
-                return False
-        current = tag_digest(reference, docker)
+            return current == settings.digest
         if current == expected:
-            return latest
-        if attempt == LATEST_ATTEMPTS:
+            return expected == settings.digest
+        if writes == LATEST_ATTEMPTS:
             raise ReleaseError(
                 f"{reference} points to {current}, not to {expected}, after"
                 f" {LATEST_ATTEMPTS} attempts: another release of {settings.image}"
                 " keeps moving it; run the release jobs of one image in a"
                 " concurrency group"
             )
-        if attempt > 0:
-            target = settings.version if latest else higher
+        if writes:
+            target = settings.version if decision.latest else decision.higher
             print(
                 f"::notice title={TITLE}::{reference} points to {current}, set it"
-                f" to {target} ({expected}): {reason}",
+                f" to {target} ({expected}): {decision.reason}",
                 file=sys.stderr,
             )
         _copy(settings, reference, expected, docker)
-    raise AssertionError("unreachable")  # pragma: no cover
+        writes += 1
+        decision = latest_decision(settings, gh, docker)
 
 
 def tag(
@@ -744,5 +823,5 @@ def main(
     return 0
 
 
-if __name__ == "__main__":
+if __name__ == "__main__":  # pragma: no cover (run in a subprocess test)
     sys.exit(main())

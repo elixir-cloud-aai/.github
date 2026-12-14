@@ -439,11 +439,11 @@ class TestLatest(unittest.TestCase):
         Returns:
             Whether to tag `latest`.
         """
-        latest, reason = release.is_latest(
+        decision = release.latest_decision(
             _settings(**changes), gh, docker or FakeDocker()
         )
-        self.assertTrue(reason)
-        return bool(latest)
+        self.assertTrue(decision.reason)
+        return bool(decision.latest)
 
     def test_highest(self) -> None:
         """The highest stable release becomes `latest`."""
@@ -560,7 +560,7 @@ class TestLatest(unittest.TestCase):
     def test_higher_release(self) -> None:
         """The decision names the highest completed release above this one."""
         decide = release.latest_decision
-        self.assertEqual(decide(_settings(), FakeGh(), FakeDocker())[2], None)
+        self.assertEqual(decide(_settings(), FakeGh(), FakeDocker()).higher, None)
         gh = FakeGh(
             [
                 _release("v1.3.0"),
@@ -568,16 +568,17 @@ class TestLatest(unittest.TestCase):
                 _release("v2.0.0rc1", prerelease=True),
             ]
         )
-        self.assertEqual(decide(_settings(), gh, FakeDocker())[2], "1.3.0")
+        self.assertEqual(decide(_settings(), gh, FakeDocker()).higher, "1.3.0")
         # A higher image tagged in the registry, not yet released, above the
         # highest published release
         gh = FakeGh([_release("v1.3.0")], ["v1.2.0", "v1.3.0", "v1.4.0", "v1.5.0"])
         docker = FakeDocker({f"{IMAGE}:1.4.0": OTHER})
-        self.assertEqual(decide(_settings(), gh, docker)[:3:2], (False, "1.4.0"))
+        decision = decide(_settings(), gh, docker)
+        self.assertEqual((decision.latest, decision.higher), (False, "1.4.0"))
         # Pending tags below the highest published release aren't inspected
         gh = FakeGh([_release("v1.4.0")], ["v1.2.0", "v1.3.0", "v1.4.0"])
         docker = FakeDocker({f"{IMAGE}:1.3.0": OTHER})
-        self.assertEqual(decide(_settings(), gh, docker)[2], "1.4.0")
+        self.assertEqual(decide(_settings(), gh, docker).higher, "1.4.0")
         self.assertEqual(docker.calls, [])
 
     def test_failed_after_image(self) -> None:
@@ -817,9 +818,57 @@ class TestRace(unittest.TestCase):
         err = io.StringIO()
         with redirect_stderr(err):
             outputs = release.tag(_settings(), gh, docker)
-        self.assertEqual(outputs["latest"], "false")
+        # `latest` still points to this release's digest, and says so
+        self.assertEqual(outputs["latest"], "true")
+        self.assertEqual(outputs["tags"], f"{IMAGE}:1.2.0 {IMAGE}:latest")
+        self.assertEqual(docker.manifests[f"{IMAGE}:latest"], DIGEST)
         self.assertIn("::warning", err.getvalue())
         self.assertEqual(docker.created(), [f"{IMAGE}:1.2.0", f"{IMAGE}:latest"])
+
+    def test_version_moved_meanwhile(self) -> None:
+        """A version tag moved by another run of the same version fails.
+
+        Another run of `v1.2.0` with another digest tags the version and
+        `latest` after this run checked and tagged its version: this run
+        fails instead of reporting `latest` on a digest that no version tag
+        names.
+        """
+        for when in ("before deciding", "before writing latest"):
+            with self.subTest(when=when):
+                gh = FakeGh()
+                docker = FakeDocker({f"{IMAGE}@{OTHER}": OTHER})
+
+                def other_run(docker: FakeDocker = docker) -> None:
+                    docker.manifests[f"{IMAGE}:1.2.0"] = OTHER
+                    docker.manifests[f"{IMAGE}:latest"] = OTHER
+
+                if when == "before deciding":
+                    # Right after this run tagged and checked its version:
+                    # at its first call of `gh`
+                    def gh_run(
+                        args: Sequence[str], gh: FakeGh = gh, run: Any = other_run
+                    ) -> str:
+                        if not gh.calls:
+                            run()
+                        return gh(args)
+
+                    runner: Any = gh_run
+                else:
+                    docker.before[f"{IMAGE}:latest"] = other_run
+                    runner = gh
+                with (
+                    redirect_stderr(io.StringIO()),
+                    self.assertRaisesRegex(
+                        release.ReleaseError, f"{IMAGE}:1.2.0 points to {OTHER}"
+                    ),
+                ):
+                    release.tag(_settings(), runner, docker)
+
+    def test_unexpected_decision(self) -> None:
+        """A decision against `latest` without higher release names it."""
+        decision = release.Decision(False, "latest: false")
+        with self.assertRaisesRegex(release.ReleaseError, "latest: false"):
+            release._latest_target(_settings(), decision, FakeDocker())
 
     def test_keeps_moving(self) -> None:
         """`latest` that never settles fails after a few writes."""
@@ -955,7 +1004,7 @@ class TestMain(unittest.TestCase):
             calls,
         )
         # The check of `latest` after its write decides again
-        self.assertEqual(len(calls), 13, calls)
+        self.assertEqual(len(calls), 15, calls)
 
     def test_run(self) -> None:
         """`_run` returns the output of a program, and fails with its error."""
