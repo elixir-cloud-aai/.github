@@ -55,6 +55,12 @@ repos:
     # release. Not `python`: its pyproject.toml only pins the build tools,
     # it has no Python docs to build on Read the Docs.
     kinds: [release-assets]
+    confirmations:
+      - item: citation.zenodo
+        by: uniqueg
+        date: 2026-12-14
+        evidence: Zenodo archived release v1.1.0 from GitHub (DOI 10.5281/zenodo.25176015)
+        expires: 2027-06-14
   cloud-components:
     status: production
     kinds: [npm]
