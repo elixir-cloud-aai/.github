@@ -9,7 +9,7 @@ in this order:
    after `tag-prefix`, as [check-release](../check-release/README.md)
    accepts it), and that the digest exists in the image's repository;
 2. fails if the version's image tag (`X.Y.Z`) already points to **another
-   digest**: published versions never move (e.g., after "Re-run all jobs",
+   digest**: published versions never move (for example, after "Re-run all jobs",
    which builds a new digest). A re-run with the same digest passes;
 3. **attests** the build provenance of the digest
    (`actions/attest-build-provenance`, pushed to the registry);
@@ -32,7 +32,7 @@ release's "Latest" flag, with the same code (`is_latest` in
 `publish.py`): if no published release (drafts don't count) has a higher
 stable version than this one, and this one is stable. Stable versions have
 no pre-release (`a`, `alpha`, `b`, `beta`, `rc`), so pre-releases never
-become `latest`, and a patch of an older line (e.g., `1.2.1` after `1.3.0`)
+become `latest`, and a patch of an older line (for example, `1.2.1` after `1.3.0`)
 doesn't move it back. From 1.0.0, a release counts as a pre-release by
 GitHub's flag, as for publish-release. The decision is made after `X.Y.Z`
 is tagged, from the releases as they are then, so that a re-run of an older
@@ -41,7 +41,7 @@ release doesn't move it back either.
 From 1.0.0, the image's `latest` and the GitHub release marked "Latest"
 are therefore the same release. Below 1.0.0, publish-release makes every
 GitHub release a pre-release, which GitHub never marks "Latest"; the image
-still gets `latest` for the highest stable version (e.g., `0.22.0`), as the
+still gets `latest` for the highest stable version (for example, `0.22.0`), as the
 release workflows of the organisation did before, so that `latest` isn't
 stuck before 1.0.0.
 
@@ -51,9 +51,9 @@ registry, but not released yet. A higher stable version tag of the
 repository whose image tag exists counts as released (its image is
 checked, attested, signed and tagged), so that a release of a lower version
 that runs in between doesn't take `latest` from it. A higher tag without an
-image tag (e.g., a release that failed before tagging its image) doesn't
+image tag (for example, a release that failed before tagging its image) doesn't
 count, so it never keeps a lower release from `latest`. A higher release
-that failed after tagging its image (e.g., in its `publish` job) keeps
+that failed after tagging its image (for example, in its `publish` job) keeps
 `latest` until its failed jobs are re-run; until then, the GitHub release
 marked "Latest" can be a lower one.
 
@@ -66,7 +66,7 @@ pointed back. A release that isn't `latest` when it first decides never
 writes it. After three writes that don't hold, the action fails. Release
 jobs of one image should still run one at a time (see the concurrency group
 in [Usage](#usage)), which keeps these repairs for releases of other
-workflows (e.g., a manual re-run).
+workflows (for example, a manual re-run).
 
 A run that tags `latest` also checks, each time, that its version's image
 tag still points to its digest; if another run of the same version moved
@@ -74,10 +74,10 @@ it, the run fails rather than leave `latest` on a digest that no version
 tag names.
 
 With `tag-prefix`, only releases and tags that are the prefix followed by a
-version as publish-release reads it count (e.g., `1.2.0` or `2.0`, not
+version as publish-release reads it count (for example, `1.2.0` or `2.0`, not
 `v1.2.0`; with `tag-prefix: chart-v`, a release `v9.0.0` doesn't keep
 `chart-v1.2.0` from `latest`, but `chart-v1.3.0` does). With
-`latest: false`, the image never gets `latest` (e.g., for images that
+`latest: false`, the image never gets `latest` (for example, for images that
 operators set by digest, or one repository with images of several
 packages), and the GitHub API isn't read.
 
@@ -201,29 +201,29 @@ all that is needed:
 
 In a matrix, the entries share a job-level concurrency group, and a group
 holds one running and one pending job: put the entry's name in the group
-(e.g., `${{ github.workflow }}-release-image-${{ matrix.image }}`), so that
+(for example, `${{ github.workflow }}-release-image-${{ matrix.image }}`), so that
 releases of the same image run one at a time and the entries of one release
 don't cancel each other. With or without a matrix, a third release that
 queues for the group cancels the pending one: re-run the failed jobs of
-the cancelled release (its digest is unchanged, so that is safe).
+the canceled release (its digest is unchanged, so that is safe).
 Independently of the group, the action checks the version's tag again right
 before tagging.
 
-Tags with a prefix set `tag-prefix` (e.g., foca-plugins:
+Tags with a prefix set `tag-prefix` (for example, foca-plugins:
 `tag-prefix: foca-plugin-tes-data-crypt4gh-v` and `latest: "false"`); the
 image tag is the version without the prefix.
 
 ## Inputs
 
 - `image` (required): the fully qualified image name, without tag or
-  digest, e.g., `docker.io/elixircloud/tesk-api` (a registry host with a
+  digest, for example, `docker.io/elixircloud/tesk-api` (a registry host with a
   `.` or a port, or `localhost`, then lower-case path components).
 - `digest` (required): the digest to release, `sha256:` and 64 lower-case
   hex digits.
 - `tag`: the Git tag of the release; default is the tag of the workflow
   run (`github.ref_name`).
 - `tag-prefix`: the part of the tag before the version; default `v`. Empty
-  for tags without a prefix (e.g., `1.2.0`).
+  for tags without a prefix (for example, `1.2.0`).
 - `latest`: `auto` (default) to tag `latest` for the highest stable release
   (see [Latest](#latest)), `false` never to.
 - `token`: the token for the GitHub API, to read the releases and tags of
@@ -235,11 +235,11 @@ image tag is the version without the prefix.
 Set only if the image was released:
 
 - `version`: the version, which is the image tag: the Git tag without
-  `tag-prefix` (e.g., `1.2.0`).
+  `tag-prefix` (for example, `1.2.0`).
 - `latest`: `true` if `latest` points to the digest in the end, else
   `false` (also if a higher release completed meanwhile, and `latest`
   was pointed to its image).
-- `tags`: the image references that were tagged, space-separated (e.g.,
+- `tags`: the image references that were tagged, space-separated (for example,
   `docker.io/elixircloud/tesk-api:1.2.0 docker.io/elixircloud/tesk-api:latest`).
 
 ## Tests
@@ -254,7 +254,8 @@ that the rules can't drift apart). CI tests it on three levels:
   stand-ins for `gh` and `docker`): settings, the version check, the
   `latest` rule (also against publish-release's `is_latest`), the tags,
   and releases that run at the same time (a higher one that completes, a
-  lower one that writes `latest` meanwhile, `latest` that doesn't hold);
+  lower one that writes `latest` meanwhile, `latest` that doesn't hold, a
+  version tag that another run of the same version moved);
 - the script against a local registry with two images and this
   repository's real releases: a new highest version (`latest`), a re-run,
   another digest of a published version, a lower version and
