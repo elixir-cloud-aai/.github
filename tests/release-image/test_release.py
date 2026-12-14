@@ -863,6 +863,26 @@ class TestRace(unittest.TestCase):
                     ),
                 ):
                     release.tag(_settings(), runner, docker)
+                # `latest` follows the version tag, also if this run wrote
+                # it after the other run
+                self.assertEqual(docker.manifests[f"{IMAGE}:latest"], OTHER)
+
+    def test_version_removed_meanwhile(self) -> None:
+        """A version tag removed meanwhile fails, and `latest` stays."""
+        docker = FakeDocker()
+
+        def removed() -> None:
+            del docker.manifests[f"{IMAGE}:1.2.0"]
+
+        docker.before[f"{IMAGE}:latest"] = removed
+        with (
+            redirect_stderr(io.StringIO()),
+            self.assertRaisesRegex(
+                release.ReleaseError, f"{IMAGE}:1.2.0 points to None"
+            ),
+        ):
+            release.tag(_settings(), FakeGh(), docker)
+        self.assertEqual(docker.manifests[f"{IMAGE}:latest"], DIGEST)
 
     def test_unexpected_decision(self) -> None:
         """A decision against `latest` without higher release names it."""

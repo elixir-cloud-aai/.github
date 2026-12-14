@@ -16,8 +16,8 @@ signs the digest between the two commands of this script:
     release, with `latest`, then check that each tag points to the digest.
 
 `latest` follows the rule of `publish-release`, whose code it uses (see
-`is_latest`), so that, from 1.0.0, the image's `latest` and the GitHub
-release marked "Latest" are the same release; below 1.0.0, where
+`publish_release.is_latest`), so that, from 1.0.0, the image's `latest` and
+the GitHub release marked "Latest" are the same release; below 1.0.0, where
 `publish-release` makes every release a pre-release, the highest stable
 version still gets `latest`. Tags of other prefixes (other packages or
 charts of the repository) don't count.
@@ -702,7 +702,16 @@ def _set_latest(settings: Settings, gh: Runner, docker: Runner) -> bool:
         return False
     writes = 0
     while True:
-        _check_version(settings, docker)
+        try:
+            _check_version(settings, docker)
+        except ReleaseError:
+            # Another run of this version moved its tag; if this run's write
+            # of `latest` came after that run's, `latest` follows the tag
+            if writes and tag_digest(reference, docker) == settings.digest:
+                moved = tag_digest(f"{settings.image}:{settings.version}", docker)
+                if moved is not None:
+                    _copy(settings, reference, moved, docker)
+            raise
         expected = _latest_target(settings, decision, docker)
         current = tag_digest(reference, docker)
         if expected is None:
