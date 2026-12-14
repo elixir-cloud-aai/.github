@@ -32,8 +32,9 @@ inputs:
     default: v
   latest:
     description: >-
-      `auto` to also tag `latest` for the highest stable release (as
-      publish-release decides the latest release), `false` never to.
+      `auto` to also tag `latest` for the highest stable release (from
+      1.0.0, the release that publish-release marks Latest; see the
+      README), `false` never to.
     required: false
     default: auto
   token:
@@ -56,7 +57,9 @@ runs:
   using: composite
   steps:
     # Before anything is attested or signed. Inputs go in through the
-    # environment, never into the script
+    # environment, never into the script. `check` doesn't call `gh`, but
+    # validates the same settings as `tag` (`GH_REPO` included), so that
+    # bad settings fail here, not after signing
     - name: Check image and version
       shell: bash
       env:

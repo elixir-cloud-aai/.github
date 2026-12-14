@@ -68,13 +68,25 @@ jobs of one image should still run one at a time (see the concurrency group
 in [Usage](#usage)), which keeps these repairs for releases of other
 workflows (e.g., a manual re-run).
 
-With `tag-prefix`, only releases and tags that are the prefix followed
-by a version as publish-release reads it count (e.g., `1.2.0` or `2.0`,
-not `v1.2.0`; with `tag-prefix: chart-v`, a release `v9.0.0` doesn't keep `chart-v1.2.0`
-from `latest`, but `chart-v1.3.0` does). With `latest: false`, the image
-never gets `latest` (e.g., for images that operators set by digest, or one
-repository with images of several packages), and the GitHub API isn't
-read.
+A run that tags `latest` also checks, each time, that its version's image
+tag still points to its digest; if another run of the same version moved
+it, the run fails rather than leave `latest` on a digest that no version
+tag names.
+
+With `tag-prefix`, only releases and tags that are the prefix followed by a
+version as publish-release reads it count (e.g., `1.2.0` or `2.0`, not
+`v1.2.0`; with `tag-prefix: chart-v`, a release `v9.0.0` doesn't keep
+`chart-v1.2.0` from `latest`, but `chart-v1.3.0` does). With
+`latest: false`, the image never gets `latest` (e.g., for images that
+operators set by digest, or one repository with images of several
+packages), and the GitHub API isn't read.
+
+The image is released before its GitHub release exists, so the action
+can't know whether publish-release will flag it a pre-release. A stable
+version from 1.0.0 on that is released with publish-release's
+`prerelease: true` (or flagged a pre-release later) needs `latest: false`
+here: otherwise it gets `latest` now, and as a published pre-release it no
+longer counts, so the next patch of a lower line takes `latest` back.
 
 ## Usage
 

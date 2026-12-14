@@ -114,6 +114,12 @@ The maintainer keeps these settings, which the workflow relies on:
   what callers have to change.
 - New actions and new inputs are features (`feat`), even if they only serve
   CI.
+- `release-image` loads the version rules of `check-release` (`check.py`:
+  `release_version`, `PREFIX`, `REPOSITORY`, `CheckError`) and
+  `publish-release` (`publish.py`: `is_latest`, `parse_version`) from their
+  scripts. A change to these names or their behaviour changes
+  `release-image` too: run its tests, and treat a change of its `latest`
+  decision like a change of its own check semantics.
 - There are no moving tags (`v1`, `latest`). Callers pin commits, and
   Dependabot bumps a pin `@<SHA> # vX.Y.Z` whose commit carries a version tag
   to the commit of the latest version tag. It moves a pin to a commit
