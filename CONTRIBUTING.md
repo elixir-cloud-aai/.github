@@ -58,6 +58,8 @@ forks; some checks may need a maintainer's approval to run for them.
   `Closes #<issue>` in the description, and say what changes, why, and how
   you verified it. If GitHub doesn't close the issue on the merge, the
   maintainers do.
+- Sign all your commits (see [Signed commits](#signed-commits)): most of
+  our repositories don't merge pull requests with unsigned commits.
 - Add or update tests with every change, and update the documentation.
 - CI must pass.
 - When you mark the pull request as ready for review, automated reviewers
@@ -69,6 +71,57 @@ forks; some checks may need a maintainer's approval to run for them.
 - Pull requests prepared with AI agents follow the same rules. They are
   opened as drafts, and a named person is responsible for them and answers
   review comments.
+
+### Signed commits
+
+The default branches of most of our repositories accept only commits with a
+signature that GitHub has verified. GitHub blocks the merge of a pull request
+into such a branch while it contains an unsigned or unverified commit, even
+after it has been approved, so set up signing before your first commit:
+
+1. Create a GPG or SSH key, or use an existing one, and add it to your GitHub
+   account as a signing key. An SSH key you already use for authentication
+   works too, but has to be added again with the key type "Signing Key".
+   GitHub's guide on
+   [commit signature verification](https://docs.github.com/en/authentication/managing-commit-signature-verification)
+   explains every step.
+2. Tell Git to sign every commit, e.g., with an SSH key (Git 2.34 or
+   later):
+
+   ```shell
+   git config --global gpg.format ssh
+   git config --global user.signingkey ~/.ssh/id_ed25519.pub
+   git config --global commit.gpgsign true
+   ```
+
+3. Commit with an e-mail address that is verified in your GitHub account;
+   otherwise GitHub doesn't verify the signature.
+
+In a pull request, the commits tab shows "Verified" next to every commit
+whose signature GitHub has verified. Commits made in GitHub's web interface
+are signed by GitHub.
+
+To sign the commits of a branch you have already pushed, set up signing as
+above, rewrite the branch with signed commits and force-push it:
+
+```shell
+git fetch origin
+git rebase --force-rebase --gpg-sign origin/dev
+git push --force-with-lease --force-if-includes origin HEAD
+```
+
+The commands assume that `origin` is the repository your pull request
+targets and `dev` its target branch. If you work in a fork, fetch and rebase
+onto the original repository instead (e.g., `git fetch upstream` and
+`upstream/dev`), and still push to `origin`, your fork. The last command
+pushes only your current branch, to the branch of the same name.
+
+The rebase re-creates every commit of your branch on top of the target
+branch, so you may have to resolve conflicts. It drops merge commits (e.g.,
+from merging the target branch into yours) and replays only your own
+commits; check the result before you push. `--force-if-includes` (Git 2.30
+or later) refuses the push if someone else has pushed commits to your branch
+that you haven't seen. Force-push only to your own feature branch.
 
 ## Commit messages and pull request titles
 
