@@ -85,7 +85,8 @@ approved, so set up signing before your first commit:
    GitHub's guide on
    [commit signature verification](https://docs.github.com/en/authentication/managing-commit-signature-verification)
    explains every step.
-2. Tell Git to sign every commit, e.g., with an SSH key:
+2. Tell Git to sign every commit, e.g., with an SSH key (Git 2.34 or
+   later):
 
    ```shell
    git config --global gpg.format ssh
@@ -106,14 +107,15 @@ above, rewrite the branch with signed commits and force-push it:
 ```shell
 git fetch origin
 git rebase --force-rebase --gpg-sign origin/dev
-git push --force-with-lease
+git push --force-with-lease --force-if-includes
 ```
 
 Replace `origin` with the remote of the repository your pull request
 targets (e.g., `upstream` if you work in a fork) and `dev` with its target
-branch. The
-rebase re-creates every commit of your branch on top of the target branch,
-so you may have to resolve conflicts. Force-push only to your own feature
+branch. The rebase re-creates every commit of your branch on top of the
+target branch, so you may have to resolve conflicts. `--force-if-includes`
+(Git 2.30 or later) refuses the push if someone else has pushed commits to
+your branch that you haven't seen. Force-push only to your own feature
 branch.
 
 ## Commit messages and pull request titles
