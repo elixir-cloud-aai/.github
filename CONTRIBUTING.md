@@ -76,8 +76,8 @@ forks; some checks may need a maintainer's approval to run for them.
 
 The default branches of most of our repositories accept only commits with a
 signature that GitHub has verified. GitHub blocks the merge of a pull request
-that contains an unsigned or unverified commit, even after it has been
-approved, so set up signing before your first commit:
+into such a branch while it contains an unsigned or unverified commit, even
+after it has been approved, so set up signing before your first commit:
 
 1. Create a GPG or SSH key, or use an existing one, and add it to your GitHub
    account as a signing key. An SSH key you already use for authentication
@@ -107,16 +107,21 @@ above, rewrite the branch with signed commits and force-push it:
 ```shell
 git fetch origin
 git rebase --force-rebase --gpg-sign origin/dev
-git push --force-with-lease --force-if-includes
+git push --force-with-lease --force-if-includes origin HEAD
 ```
 
-Replace `origin` with the remote of the repository your pull request
-targets (e.g., `upstream` if you work in a fork) and `dev` with its target
-branch. The rebase re-creates every commit of your branch on top of the
-target branch, so you may have to resolve conflicts. `--force-if-includes`
-(Git 2.30 or later) refuses the push if someone else has pushed commits to
-your branch that you haven't seen. Force-push only to your own feature
-branch.
+The commands assume that `origin` is the repository your pull request
+targets and `dev` its target branch. If you work in a fork, fetch and rebase
+onto the original repository instead (e.g., `git fetch upstream` and
+`upstream/dev`), and still push to `origin`, your fork. The last command
+pushes only your current branch, to the branch of the same name.
+
+The rebase re-creates every commit of your branch on top of the target
+branch, so you may have to resolve conflicts. It drops merge commits (e.g.,
+from merging the target branch into yours) and replays only your own
+commits; check the result before you push. `--force-if-includes` (Git 2.30
+or later) refuses the push if someone else has pushed commits to your branch
+that you haven't seen. Force-push only to your own feature branch.
 
 ## Commit messages and pull request titles
 
