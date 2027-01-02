@@ -35,4 +35,4 @@ guaranteed response times. Support is in English.
 
 [discussions]: <https://github.com/orgs/elixir-cloud-aai/discussions>
 [q-a]: <https://github.com/orgs/elixir-cloud-aai/discussions/categories/q-a>
-[slack]: <https://join.slack.com/t/elixir-cloud/shared_invite/zt-4f6zdhi84-X4YBkJHxhYmVIHJkRfY2JQ>
+[slack]: <https://elixir-on.cloud/slack>
