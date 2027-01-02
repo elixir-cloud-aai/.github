@@ -5,7 +5,7 @@ contact_links:
     url: https://github.com/orgs/elixir-cloud-aai/discussions/categories/q-a
     about: Ask questions about our projects on the discussion board.
   - name: Chat with the community
-    url: https://join.slack.com/t/elixir-cloud/shared_invite/zt-4f6zdhi84-X4YBkJHxhYmVIHJkRfY2JQ
+    url: https://elixir-on.cloud/slack
     about: Join our Slack workspace for informal discussions.
   - name: Contact the maintainers
     url: https://github.com/elixir-cloud-aai/.github/blob/main/SUPPORT.md
