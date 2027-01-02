@@ -24,7 +24,7 @@ expect() {
   elif [[ -n "${message}" && "${output}" != *"${message}"* ]]; then
     echo "NOT OK: expected output ${message@Q}, got ${output@Q}: ${title@Q}"
     failures=$((failures + 1))
-  elif grep -E '^::' <<< "${output}" | grep -qvE '^::error title=PR title::'; then
+  elif grep -E '^::' <<< "${output}" | grep -vE '^::error title=PR title::' > /dev/null; then
     echo "NOT OK: the title injected a workflow command: ${title@Q}"
     failures=$((failures + 1))
   else
